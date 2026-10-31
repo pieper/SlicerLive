@@ -38,7 +38,7 @@ Deno.test("reads CTK's schema: the tables and their columns in order", async () 
   for (const table of ["SchemaInfo", "Patients", "Studies", "Series", "Images"]) {
     assert(db.has(table), `${table} should be present`);
   }
-  assert(!db.has("NoSuchTable"));
+  assert(!db.has("NoSuchTable"), "a table that is not there must not be reported present");
 
   // column ORDER matters: values are positional in the record, so an off-by-one would scramble
   assertEquals(db.columns("Images"), [
@@ -92,7 +92,7 @@ Deno.test("NULL is null, not an empty string or a zero", async () => {
   assertEquals(patients[0].Connections, null);
   // distinguishing null from "" matters: a reader that conflates them cannot tell "no birth date"
   // from "a birth date we failed to read"
-  assert(patients[1].PatientsBirthDate !== "");
+  assert(patients[1].PatientsBirthDate !== "", "a NULL birth date must not decode as an empty string");
 });
 
 Deno.test("integers are numbers, and the Displayed* counts survive", async () => {
@@ -121,7 +121,7 @@ Deno.test("the hierarchy joins up", async () => {
   const patientKeys = new Set(patients.map((p) => p.UID));
   for (const study of studies) assert(patientKeys.has(study.PatientsUID), String(study.PatientsUID));
   const studyKeys = new Set(studies.map((s) => s.StudyInstanceUID));
-  for (const one of series) assert(studyKeys.has(one.StudyInstanceUID));
+  for (const one of series) assert(studyKeys.has(one.StudyInstanceUID), String(one.StudyInstanceUID));
 
   // and the counts the Displayed* columns claim match the rows actually present
   for (const study of studies) {
@@ -137,7 +137,10 @@ Deno.test("the awkward Images rows are readable rather than fatal", async () => 
   // a relative path, the normal case under UseShortStoragePath
   const relative = images.find((i) => typeof i.Filename === "string" && !String(i.Filename).startsWith("/"));
   assert(relative, "expected a relative Filename");
-  assert(/^dicom\/[0-9a-f]{8}\/[0-9a-f]{8}\/[0-9a-f]{32}\.dcm$/.test(String(relative!.Filename)));
+  assert(
+    /^dicom\/[0-9a-f]{8}\/[0-9a-f]{8}\/[0-9a-f]{32}\.dcm$/.test(String(relative!.Filename)),
+    `hashed storage path: ${relative!.Filename}`,
+  );
 
   // an ABSOLUTE path: a file indexed in place, which a single granted handle cannot reach
   const absolute = images.find((i) => String(i.Filename ?? "").startsWith("/"));
@@ -154,7 +157,7 @@ Deno.test("ColumnDisplayProperties keeps its Format JSON intact", async () => {
   const db = await open("ctkDICOM.sql");
   const rows = await db.scan("ColumnDisplayProperties");
   const found = rows.find((r) => r.TableName === "Series" && r.FieldName === "SeriesNumber");
-  assert(found);
+  assert(found, "the every-serial-type row should be there");
   assertEquals(found!.DisplayedName, "Series #");
   assertEquals(found!.Visibility, 1);
   // the Format column is JSON-in-a-string and drives resize/sort behaviour, so it has to survive
@@ -166,10 +169,13 @@ Deno.test("ColumnDisplayProperties keeps its Format JSON intact", async () => {
 Deno.test("the tag cache is a separate database, with upper-cased tags", async () => {
   const db = await open("ctkDICOMTagCache.sql");
   const rows = await db.scan("TagCache");
-  assert(rows.length > 0);
+  assert(rows.length > 0, "the tag cache should have rows");
   // ctkDICOMDatabase upper-cases a tag before caching it; a lower-case lookup would miss
   for (const row of rows) assertEquals(String(row.Tag), String(row.Tag).toUpperCase());
-  assert(rows.some((r) => r.Tag === "0008,0060" && r.Value === "CT"));
+  assert(
+    rows.some((r) => r.Tag === "0008,0060" && r.Value === "CT"),
+    "the modality of a CT instance should be cached",
+  );
 });
 
 // --- the format edges -------------------------------------------------------------------------
@@ -303,7 +309,7 @@ Deno.test("asking for a table that is not there says what is", async () => {
 
 Deno.test("sqlite_master can be selected from, as it can in real SQLite", async () => {
   const db = await open("ctkDICOM.sql");
-  assert(db.has("sqlite_master"));
+  assert(db.has("sqlite_master"), "sqlite_master must be queryable although it is not a row in itself");
   const rows = await db.scan("sqlite_master");
   const tables = rows.filter((r) => r.type === "table").map((r) => String(r.name));
   assert(tables.includes("Images"), tables.join(","));
