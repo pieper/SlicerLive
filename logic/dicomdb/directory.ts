@@ -18,9 +18,17 @@ export interface FileLike {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
+/** The part of `FileSystemWritableFileStream` this uses. */
+export interface WritableFileLike {
+  write(data: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+}
+
 /** The part of `FileSystemFileHandle` this uses. */
 export interface FileHandleLike {
   getFile(): Promise<FileLike>;
+  /** Only present when the handle was granted for writing. */
+  createWritable?(options?: { keepExistingData?: boolean }): Promise<WritableFileLike>;
 }
 
 /** The part of `FileSystemDirectoryHandle` this uses. */
@@ -42,6 +50,32 @@ export interface DatabaseDirectory {
   exists(path: string): Promise<boolean>;
   /** Something a user can read, for messages. */
   describe(): string;
+  /**
+   * Write a file, creating any directories on the way. Absent when this directory is read only.
+   *
+   * MRCOM never writes ctkDICOM.sql - see the header of ctk.ts. This exists so a scene save can
+   * drop NEW DICOM FILES into a folder for Slicer to import, which is additive and cannot leave
+   * the database inconsistent.
+   */
+  writeFile?(path: string, bytes: Uint8Array): Promise<void>;
+}
+
+/** A directory that can be written to. Narrowed with `isWritable`. */
+export interface WritableDirectory extends DatabaseDirectory {
+  writeFile(path: string, bytes: Uint8Array): Promise<void>;
+}
+
+/**
+ * Whether this directory can be written to.
+ *
+ * A File System Access handle granted read-only has no createWritable, and the browser will not
+ * upgrade it without another user gesture, so the UI has to be able to ask.
+ *
+ * @param directory any database directory
+ * @returns true when writeFile is available
+ */
+export function isWritable(directory: DatabaseDirectory): directory is WritableDirectory {
+  return typeof directory.writeFile === "function";
 }
 
 const parts = (path: string) => path.split("/").filter((p) => p.length > 0 && p !== ".");
@@ -90,12 +124,35 @@ export function fsaDatabaseDirectory(handle: DirectoryHandleLike): DatabaseDirec
       return (await fileHandle(path)) !== null;
     },
     describe: () => handle.name || "(granted directory)",
+    async writeFile(path, bytes) {
+      const segments = parts(path);
+      if (!segments.length) throw new Error("writeFile: no path");
+      let directory = handle;
+      for (const segment of segments.slice(0, -1)) {
+        directory = await directory.getDirectoryHandle(segment, { create: true });
+      }
+      const file = await directory.getFileHandle(segments[segments.length - 1], { create: true });
+      if (!file.createWritable) {
+        throw new Error(
+          `${handle.name || "this directory"} was granted read-only; re-pick it with write access ` +
+            `to save into it`,
+        );
+      }
+      const stream = await file.createWritable();
+      try {
+        await stream.write(bytes);
+      } finally {
+        await stream.close();
+      }
+    },
   };
 }
 
 /** The Deno file APIs this uses, so the module does not depend on the Deno global being typed. */
 interface DenoLike {
   readFile(path: string): Promise<Uint8Array>;
+  writeFile(path: string, bytes: Uint8Array): Promise<void>;
+  mkdir(path: string, options: { recursive: boolean }): Promise<void>;
   stat(path: string): Promise<{ size: number }>;
   open(path: string, options: { read: boolean }): Promise<{
     seek(offset: number, whence: number): Promise<number>;
@@ -162,6 +219,12 @@ export function denoDatabaseDirectory(root: string, deno?: DenoLike): DatabaseDi
       }
     },
     describe: () => root,
+    async writeFile(path, bytes) {
+      const full = resolve(path);
+      const parent = full.slice(0, full.lastIndexOf("/"));
+      if (parent) await api.mkdir(parent, { recursive: true });
+      await api.writeFile(full, bytes);
+    },
   };
 }
 
@@ -185,5 +248,15 @@ export function memoryDatabaseDirectory(
     },
     exists: (path) => Promise.resolve(get(path) !== null),
     describe: () => label,
+    writeFile: (path, bytes) => {
+      files[normalise(path)] = bytes;
+      return Promise.resolve();
+    },
   };
+}
+
+/** The same directory with writeFile removed, for testing the read-only branch. */
+export function readOnly(directory: DatabaseDirectory): DatabaseDirectory {
+  const { writeFile: _ignored, ...rest } = directory;
+  return rest;
 }

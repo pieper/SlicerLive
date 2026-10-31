@@ -81,6 +81,8 @@ export interface WriteSegOptions {
   /** Put this object in an existing derived series (one derived series per scene save). */
   seriesInstanceUID?: string;
   sopInstanceUID?: string;
+  /** InstanceNumber, for several SEG objects sharing one derived series. Default 1. */
+  instanceNumber?: number;
   contentCreatorName?: string;
   contentLabel?: string;
   contentDescription?: string;
@@ -337,6 +339,7 @@ export async function writeDicomSeg(options: WriteSegOptions): Promise<WrittenSe
     Manufacturer: options.manufacturer ?? "SlicerLive",
     ManufacturerModelName: options.manufacturerModelName ?? "SlicerLive MRCOM",
     SoftwareVersions: options.softwareVersions ?? "1",
+    InstanceNumber: String(options.instanceNumber ?? 1),
   });
   const dataset = seg.dataset as Any;
   if (options.seriesInstanceUID) dataset.SeriesInstanceUID = options.seriesInstanceUID;
