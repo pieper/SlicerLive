@@ -36,6 +36,10 @@ export interface SyntheticSeriesOptions {
   slices?: number;
   /** Root UID; instances are `<uid>.<k>`. Default is time-based and unique per call. */
   uid?: string;
+  /** Default `<uid>.9999`. Must be a legal UID: digits and dots only. */
+  studyInstanceUID?: string;
+  /** Default `<uid>.9998`. Written on every instance, since a derived SEG requires it. */
+  frameOfReferenceUID?: string;
   modality?: string;
   seriesDescription?: string;
   patientName?: string;
@@ -56,6 +60,7 @@ export interface SyntheticSeries {
   /** Part 10 bytes, one per instance, in geometric order. */
   buffers: ArrayBuffer[];
   studyInstanceUID: string;
+  frameOfReferenceUID: string;
   seriesInstanceUID: string;
   sopInstanceUIDs: string[];
   sopClassUID: string;
@@ -105,7 +110,12 @@ export function makeDicomSeries(
   const transferSyntaxUID = options.transferSyntaxUID ?? "1.2.840.10008.1.2.1";
   const voxel = options.voxel ?? ((k, p) => k * 1000 + p - 1024);
 
-  const studyInstanceUID = uid + ".study";
+  // Both must be LEGAL UIDs - digits and dots only. dcmjs sanitizes a UI value on READ
+  // (ValueRepresentation.js `removeInvalidUidChars`), so a fixture UID with letters in it silently
+  // comes back different from what was written, and every downstream object inherits the sanitized
+  // form. `.9999`/`.9998` cannot collide with the instances, which are `<uid>.<k>`.
+  const studyInstanceUID = options.studyInstanceUID ?? uid + ".9999";
+  const frameOfReferenceUID = options.frameOfReferenceUID ?? uid + ".9998";
   const sopInstanceUIDs: string[] = [];
   const buffers: ArrayBuffer[] = [];
 
@@ -120,6 +130,8 @@ export function makeDicomSeries(
       SOPInstanceUID: sopInstanceUID,
       SeriesInstanceUID: uid,
       StudyInstanceUID: studyInstanceUID,
+      // Type 1 on the SEG that may be derived from this series, so the fixture has to carry it.
+      FrameOfReferenceUID: frameOfReferenceUID,
       Modality: options.modality ?? "CT",
       SeriesDescription: options.seriesDescription ?? "TestCT",
       PatientName: options.patientName ?? "Test^Patient",
@@ -160,6 +172,7 @@ export function makeDicomSeries(
   return {
     buffers,
     studyInstanceUID,
+    frameOfReferenceUID,
     seriesInstanceUID: uid,
     sopInstanceUIDs,
     sopClassUID: CT_SOP_CLASS,
