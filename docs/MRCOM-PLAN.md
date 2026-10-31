@@ -244,8 +244,9 @@ acquisition.
 
 ### Done and green
 
-Tasks 1–13 and 15 of §7. The hermetic tier passes; `logic/mrcom/` and `mrson/` are lint-clean;
-136 MRCOM/mrson tests.
+Tasks 1–13, 15 and 16 of §7, plus the **proof of concept** (§4a) and the `logic/dicomdb/` adapter
+the plan put at M3/M4. The hermetic tier passes; `logic/`, `mrson/` and the new demo files are
+lint-clean; 276 hermetic tests, plus one T3 browser test that drives the whole flow.
 
 - **[`MRCOM-SCENE-BUNDLE.md`](MRCOM-SCENE-BUNDLE.md)** — the format spec.
 - **[`../mrson/`](../mrson/)** — the schema `MRSON-LIVESCENE.md` cited at a repo that never existed,
@@ -267,6 +268,65 @@ Tasks 1–13 and 15 of §7. The hermetic tier passes; `logic/mrcom/` and `mrson/
   reporting), and a non-destructive merge.
 - **`logic/mrcom/no-dom.test.ts`** — enforces the contract §6.1 depends on.
 - **`logic/readers/synthetic-dicom.ts`** — shared fixtures, tied to the validated geometry oracle.
+- **`logic/dicom/segmentation.ts`** — writes a conformant **SEG** (task 14a). Built on dcmjs's own
+  `derivations.Segmentation` over a `Normalizer` multiframe. Frame order is never assumed: each
+  frame is matched to a labelmap slice through its `ImagePositionPatient` and the reconstruction's
+  `ijkToRAS`, and the match is *verified* against the position that `ijkToRAS` predicts for voxel
+  `(0, 0, k)`. For the validated fixture the Normalizer emits frames **descending** in z while
+  `reconstructSeries` sorts ascending, so anything that indexed instead of mapping would write the
+  segmentation upside down.
+- **`logic/dicomdb/`** — the **ctkDICOMDatabase read adapter** (M3/M4, brought forward because the
+  proof of concept needs it): a pure-TypeScript read-only SQLite reader (`sqlite.ts`), one directory
+  interface with four backends (`directory.ts`: File System Access, Deno, HTTP with Range requests,
+  memory), and the patient/study/series/instance surface with CTK's `Displayed*` columns and
+  `ColumnDisplayProperties` (`ctk.ts`). Read only, deliberately — see §4a.
+- **`logic/mrcom/save-scene.ts`** — a scene save: one derived SEG series, one Secondary Capture in
+  its own OT series, and a `README.txt` naming the Import step.
+- **`render/capture.ts`** — task 16, the only DOM piece.
+
+### 4a. The proof of concept, and what it proved
+
+**`render/demos/mrcom.html`** (`mrcom-browser.ts` + `dicomdb-panel.ts` + `mrcom-panel.ts`): browse
+the ctkDICOMDatabase Slicer keeps, open a series, segment it with SlicerLive's segment editor, and
+save the scene back as DICOM. Two ways into a database, because only one of them gets a user
+gesture: a File System Access directory picker, or `?db=<url>` for one served over HTTP (with
+`?dbwrite=1` to save back by PUT — which is also the only route for Firefox and Safari, neither of
+which has a directory picker).
+
+To try it:
+
+```
+deno run -A logic/dicomdb/fixtures/make-live-fixture.ts /tmp/demo-db   # a throwaway database
+deno run -A npm:esbuild@0.21.5 render/demos/mrcom-browser.ts --bundle --format=esm \
+  --outfile=render/demos/mrcom.js
+python3 -m http.server 8130 --directory render/demos                   # then open mrcom.html
+```
+
+**Verified in a running Slicer 5.12.4 with no MRCOM plugin installed**, which is the claim that
+matters:
+
+| | |
+|---|---|
+| Import of a saved folder | one patient, one study, **three series** — the source CT, the derived SEG, the OT bundle |
+| The segmentation | exported labelmap is **voxel-for-voxel** the labelmap that was painted, at the right slices, both segments named and coloured |
+| The bundle | loads as an ordinary RGB secondary capture showing the screenshot — the regression SlicerDataBundle could never claim, since its export never entered the database at all |
+| A copy-import into ctkDICOMDatabase | leaves the file **byte-identical**, `fileValue(f, "4d43,0010")` returns `MRCOM.MRSON.1` (the cheap detection M2 relies on), and the copy reads back through `logic/mrcom/read.ts` with the same nodes, blobs and screenshot |
+
+Two things that came out of that verification and are **not** fixed here:
+
+- **In-plane `PixelSpacing` order.** Slicer's DICOM volume reader gives a series with
+  `PixelSpacing [0.8, 0.5]` an `ijkToRAS` with **0.8 along the column axis**; SlicerLive's
+  `reconstructSeries` (and `render/vendor/idc_tools/dicom-volume.js`, independently) use
+  `PixelSpacing[1]` there, which is what PS3.3 10.7.1.3 says — the first value is the spacing
+  *between adjacent rows*, i.e. vertical. The two therefore build volumes whose in-plane axes are
+  swapped for **anisotropic** pixels. It cannot arise for a real CT or MR series, which has square
+  pixels, and it is not an MRCOM bug — the SEG inherits its source's spacing untouched — but one of
+  the two readers is wrong and it is worth settling. `make-live-fixture.ts` defaults to isotropic
+  for exactly this reason, with `--anisotropic` to reproduce it.
+- **CIELab round trip.** dcmjs's `rgb2DICOMLAB` is self-consistent but uses a different white point
+  from the one Slicer/dcmqi decode with, so a saturated segment colour comes back shifted
+  (`[0.3, 0.5, 0.9]` → `[0.075, 0.51, 0.898]`). Cosmetic, and a dcmjs question rather than a
+  format one.
 
 ### What the §3 revision invalidates
 
@@ -289,12 +349,15 @@ different from what is built.
 - **14** reference resolution: `logic/mrcom/{resolve,resolvers}.ts`, `logic/mrcom/sources/*`, and
   extracting the IDC study→series lookup out of `render/demos/bir-browser.ts` into
   `logic/idc/index-api.ts`
-- **14a (new)** `logic/dicom/segmentation.ts` — write and read a SEG, with the §3.5 fallback
-- **14b (new)** `logic/dicom/surface-segmentation.ts` — write and read a Surface Segmentation
-- **14c (new)** rework `write.ts`/`read.ts` to the derived-series shape
-- **16–17** `render/capture.ts` (the only DOM/GPU part) and the UI panel
-- **18–20** browser round trip, the real IDC round trip, external validation with pydicom and
-  `dcmdump`, and an import into an unmodified Slicer
+- ~~**14a** `logic/dicom/segmentation.ts` — write a SEG~~ **done**; reading one back (so a bundle can
+  *reference* its SEG instead of embedding the labelmap) is still M6
+- **14b** `logic/dicom/surface-segmentation.ts` — write and read a Surface Segmentation
+- **14c** rework `write.ts`/`read.ts` to return a **set** of instances rather than one, now that
+  `save-scene.ts` has shown the shape from the outside
+- ~~**16–17** `render/capture.ts` and the UI panel~~ **done** (§4a)
+- **18–20** the real IDC round trip, external validation with pydicom and `dcmdump` (the `dcmdump`
+  pass is done by hand; `tools/mrcom_check.py` is not written), and the unmodified-Slicer import —
+  ~~done~~ for the synthetic case, still to do against a real study
 - **21** CI and harness docs
 
 ---
@@ -384,12 +447,22 @@ The one thing that *is* close to impossible today is Albula's own scale. Surface
 
 ### 6.2 The ctkDICOMDatabase, in the order it is wanted
 
-Reordered from the previous plan.
+**Built** — `logic/dicomdb/`, brought forward from M3/M4 because the proof of concept needed it.
+What shipped differs from the plan in one way worth knowing about: **no WASM SQLite**.
+`logic/dicomdb/sqlite.ts` is a ~400-line pure-TypeScript read-only reader (table b-trees, overflow
+pages, serial types, rowid aliasing), which means no 1.5 MB binary to fetch or vendor, no VFS to
+reach a File System Access file, and nothing to compile. Only full scans of eight small tables are
+needed. It is tested against databases **SQLite itself wrote** — a reader tested against bytes it
+also produced proves nothing.
 
-**First — File System Access to a real `ctkDICOMDatabase`.** The user grants the database directory;
-the adapter reads `ctkDICOM.sql` (and `ctkDICOMTagCache.sql`) with a WASM SQLite over the granted
-handle. Read-only, so Slicer stays the only writer and the `Displayed*` columns, the tag cache and
-`ColumnDisplayProperties` can never be left inconsistent. Verified layout:
+`logic/dicomdb/directory.ts` is the one interface, with four backends: a granted File System Access
+handle, a path in Deno (which is Albula's case — §9 question 1 answers itself), an HTTP base read
+with Range requests, and memory. The FSA types are described **structurally** rather than imported,
+so `logic/` stays importable from Deno; `logic/dicomdb/no-dom.test.ts` keeps that true.
+
+Read-only on the database file, so Slicer stays the only writer and the `Displayed*` columns, the
+tag cache and `ColumnDisplayProperties` can never be left inconsistent. A directory may still be
+*written to* — `isWritable()` — but only for new files beside the database (§6.3). Verified layout:
 
 ```
 <dbdir>/ctkDICOM.sql            SchemaInfo.Version = '0.8.1'
@@ -404,16 +477,21 @@ reconstructing paths. `UseShortStoragePath` **defaults to true**, so the hashed 
 case. Two limitations to surface rather than discover: `Images.Filename` may be **absolute** (files
 indexed in place, outside the granted handle) and `Images.URL` needs its own path.
 
-**Then — a TypeScript-native mirror of the same schema and API**, for SlicerLive when there is no
-external filesystem. Same tables, same column names, same query surface, backed by OPFS/IndexedDB
-instead of a SQLite file. Two consequences worth stating: the API is defined by the FSA adapter
-first and the native one conforms to it (not the reverse), and a **conformance test should run the
-same query set against both backends and compare**, the way `mrson/validate-parity.test.ts` pins the
-TypeScript and Python validators to each other.
+Both limitations are surfaced rather than discovered: `InstanceLocation` is
+`relative | absolute | url | none`, a series' `DisplayedCount` can therefore legitimately disagree
+with its `Images` row count, and the committed fixture contains one of each so a reader that drops
+them fails a test.
 
-Albula is a Deno app, so where it sits in this is an open question (§9, question 1): its web layer
-may be able to use the FSA adapter, or it may want a third `node:sqlite` backend behind the same
-interface. The interface is the deliverable; a third backend is a file.
+**Still to do — a TypeScript-native mirror of the same schema and API**, for SlicerLive when there
+is no external filesystem: same tables, same column names, the same `DicomDatabase` interface,
+backed by OPFS/IndexedDB instead of a SQLite file. The interface (`ctk.ts`'s `DicomDatabase`) is now
+the deliverable it conforms to. A **conformance test should run the same query set against both
+backends and compare**, the way `mrson/validate-parity.test.ts` pins the TypeScript and Python
+validators to each other.
+
+Albula is a Deno app, and `denoDatabaseDirectory()` is already the backend for that; whether its
+server wants `node:sqlite` instead of the pure-TS reader is a one-file question behind the same
+interface, not a design one.
 
 ### 6.3 Additive only, and lineage in standard attributes
 
@@ -518,11 +596,24 @@ converts the embedded `.mrb` to mrson, so a decade of saved scenes can migrate r
 
 ```
 deno test -A --no-check mrson/            # schema, conformance, TS↔Python parity (needs python3)
-deno test -A --no-check logic/mrcom/      # the writer, reader, load, VR guard, DOM-free guard
+deno test -A --no-check logic/mrcom/      # the writer, reader, load, save, VR guard, DOM-free guard
+deno test -A --no-check logic/dicom/      # the SEG writer
+deno test -A --no-check logic/dicomdb/    # SQLite, the directory backends, the ctk adapter
 deno run -A mrson/validate.ts <file>      # validate a scene or an MRCOM manifest
 python3 mrson/validate.py <file>          # the same, from Python
 deno run -A test/run.ts                   # the hermetic T1 tier — what CI runs
 deno run -A test/run.ts --all             # + GPU, browser, Slicer-parity tiers
+```
+
+The proof of concept, end to end (§4a):
+
+```
+deno run -A logic/dicomdb/fixtures/make-live-fixture.ts /tmp/demo-db
+deno run -A npm:esbuild@0.21.5 render/demos/mrcom-browser.ts --bundle --format=esm \
+  --outfile=render/demos/mrcom.js
+python3 -m http.server 8130 --directory render/demos    # then open http://localhost:8130/mrcom.html
+deno run -A harness/dicomdb-server.ts /tmp/demo-db --write   # ... or reach it over HTTP instead
+deno test -A --no-check harness/mrcom.browser.test.ts        # needs Chrome on :9222 and :8130
 ```
 
 The conformance suite also validates the published gallery scenes when `pieper/live` is checked out

@@ -61,6 +61,27 @@ Slicer session (`harness/fixtures/`) against the TS ports. These are the CI-able
 | Real drag through Slicer's `vtkMRMLCameraWidget`, reproduced in TS **and** via the DOM | `verify-drag-parity.ts` | browser |
 | Slice stepping through the real DOM wiring | `verify-slice-step.ts` | browser |
 
+### T3 tests that need a server of their own
+
+`harness/mrcom.browser.test.ts` is the MRCOM proof of concept end to end: browse a ctkDICOMDatabase,
+open a series, segment it, save the scene back as DICOM, read the bundle again. It needs a database,
+and it cannot use the directory picker — File System Access requires a user gesture that CDP cannot
+synthesise — so it builds one and serves it:
+
+- `logic/dicomdb/fixtures/make-live-fixture.ts` writes a **real** ctkDICOMDatabase (CTK's 0.8.1
+  schema, through `node:sqlite`, with instances that reconstruct into a volume) into a temp
+  directory. Run it by hand for a throwaway database to click around in:
+  `deno run -A logic/dicomdb/fixtures/make-live-fixture.ts /tmp/demo-db`.
+- `harness/dicomdb-server.ts` serves that directory over HTTP with Range, CORS and opt-in PUT. The
+  page is opened at `mrcom.html?db=<url>&dbwrite=1`, which is a shipped code path, not a test hook:
+  it is the only route for a browser with no directory picker. It also runs standalone —
+  `deno run -A harness/dicomdb-server.ts /tmp/demo-db --write`.
+
+The test deliberately re-checks the page's output **outside** the page: the saved SEG is parsed in
+Deno with raw dcmjs and its on-bits counted against the voxels the segment editor reported, and the
+bundle's private block is found by creator. A browser test that only asserts on the page's own
+report would pass against a writer that wrote nothing.
+
 ## Two conformance suites, on different axes
 
 Both are T1 and both are named "conformance"; they check unrelated things and neither subsumes the
