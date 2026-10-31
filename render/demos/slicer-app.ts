@@ -21,7 +21,8 @@ import { registerTransformsPanel } from "./transforms-panel.ts";
 import { registerSavePanel } from "./save-panel.ts";
 import { exportVolume, exportSegmentation, type ExportFormat } from "../../logic/export.ts";
 import { worldMatrix, rowMul, hardenImageIjkToRAS, hardenPoints, withTranslation, IDENTITY4 } from "../../logic/transforms.ts";
-import { createSegmentation, addSegment, applyEffect, computeStats, paintStroke, commitPaint } from "../../logic/segmentation-editor.ts";
+import { paintStroke, commitPaint } from "../../logic/segmentation-editor.ts";
+import { installSegHooks } from "./seg-hooks.ts";
 import { LocalBlobStore, loadVolumeIntoScene } from "../../logic/ingest.ts";
 import { parseNifti } from "../../logic/readers/nifti.ts";
 import { makeNifti, SYNTHETIC_DIMS } from "../../logic/readers/synthetic.ts";
@@ -148,21 +149,7 @@ async function main() {
         },
       });
     }
-    Object.assign(globalThis, {
-      __createSegmentation: (srcId: string) => createSegmentation(views.live, store, srcId),
-      __addSegment: (segId: string) => addSegment(views.live, segId),
-      __applyEffect: (segId: string, effect: string, params: Record<string, unknown>) => applyEffect(views.live, store, segId, effect as Parameters<typeof applyEffect>[3], params as Parameters<typeof applyEffect>[4]),
-      __segmentations: () => [...views.live.nodes.values()].filter((n) => n.type === "segmentation").map((n) => ({ segId: n.id, name: n.name, segments: (n.segments ?? []) })),
-      __setSegmentProp: (segId: string, labelValue: number, prop: string, value: unknown) => { const n = views.live.nodes.get(segId); if (!n) return; const segs = ((n.segments as { labelValue: number }[]) ?? []).map((s) => s.labelValue === labelValue ? { ...s, [prop]: value } : s); views.live.write({ op: "patch", id: segId, path: "#/segments", value: segs }); },
-      __segmentStats: (segId: string) => computeStats(views.live, segId),
-      __setSegTool: (segId: string, tool: string, params: { diameterMm?: number; sphere?: boolean; segment?: number }) => {
-        const id = "local-segmentEditor";
-        const node = { type: "segmentEditor", id, name: "Segment Editor", activeEffect: tool, selectedSegmentId: params.segment ?? 1, params: { BrushAbsoluteDiameter: String(params.diameterMm ?? 8), BrushSphere: params.sphere ? "1" : "0" }, refs: { segmentation: [segId] }, origin: { local: true } };
-        if (views.live.nodes.has(id)) { views.live.write({ op: "patch", id, path: "#/activeEffect", value: tool }); views.live.write({ op: "patch", id, path: "#/selectedSegmentId", value: params.segment ?? 1 }); views.live.write({ op: "patch", id, path: "#/params", value: node.params }); views.live.write({ op: "patch", id, path: "#/refs", value: { segmentation: [segId] } }); }
-        else views.live.write({ op: "put", id, node });
-      },
-      __segTool: () => { const n = views.live.nodes.get("local-segmentEditor"); return n ? { activeEffect: n.activeEffect, diameterMm: Number((n.params as Record<string,string>)?.BrushAbsoluteDiameter ?? 8), sphere: (n.params as Record<string,string>)?.BrushSphere === "1" } : { activeEffect: "", diameterMm: 8, sphere: false }; },
-    });
+    installSegHooks(views.live, store);
     registerSelfTest("volumes: auto W/L gives window>0 and level in range; presets + threshold + color table apply", async () => {
       const vol = await parseNifti(makeNifti({ sform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] }), "wl-selftest");
       const r = await loadVolumeIntoScene(views.live, store, vol, { name: "wl-selftest" });

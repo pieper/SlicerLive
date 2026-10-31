@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlicerLive — MRCOM</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  #status { position: fixed; right: 8px; bottom: 26px; z-index: 1000; font: 11px system-ui;
+            color: var(--sl-fg-muted, #445); background: rgba(0,0,0,.35); padding: 2px 8px;
+            border-radius: 6px; pointer-events: none; max-width: 60vw; }
+  /* the database browser's rows: patient / study / series, one list style for all three */
+  .mrcom-rows { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
+  .mrcom-row { display: grid; grid-template-columns: auto 1fr; align-items: baseline;
+               gap: 2px 8px; text-align: left; padding: 5px 8px; border-radius: 6px;
+               border: 1px solid var(--sl-border, #1b2740); background: var(--sl-surface, #0b0e16);
+               color: inherit; font: inherit; cursor: pointer; }
+  .mrcom-row:hover { border-color: var(--sl-accent, #5aa0f0); }
+  .mrcom-row.sel { border-color: var(--sl-accent, #5aa0f0); background: var(--sl-surface-2, #121725); }
+  .mrcom-row:disabled { opacity: .5; cursor: default; }
+  .mrcom-row-main { grid-column: 2; font-weight: 600; }
+  .mrcom-row-sub { grid-column: 2; font-size: 11px; color: var(--sl-fg-muted, #9fb3d0); }
+  .mrcom-badge { grid-row: 1 / span 2; align-self: center; font: 700 10px system-ui;
+                 letter-spacing: .5px; padding: 2px 5px; border-radius: 4px;
+                 background: var(--sl-surface-2, #121725); color: var(--sl-fg-muted, #9fb3d0); }
+  .mrcom-row-main:only-child, .mrcom-row:not(:has(.mrcom-badge)) .mrcom-row-main { grid-column: 1 / -1; }
+  .mrcom-row:not(:has(.mrcom-badge)) .mrcom-row-sub { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="status">starting…</div>
+  <script type="module" src="mrcom.js"></script>
+</body>
+</html>

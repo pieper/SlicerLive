@@ -9,7 +9,7 @@
 // rather than imported from the DOM lib, so logic/ stays importable from Deno. A real
 // FileSystemDirectoryHandle satisfies them.
 
-import type { SqliteFile } from "./sqlite.ts";
+import { bytesAsSqliteFile, type SqliteFile } from "./sqlite.ts";
 
 /** The part of `File` this uses. A real File satisfies it. */
 export interface FileLike {
@@ -225,6 +225,106 @@ export function denoDatabaseDirectory(root: string, deno?: DenoLike): DatabaseDi
       if (parent) await api.mkdir(parent, { recursive: true });
       await api.writeFile(full, bytes);
     },
+  };
+}
+
+/**
+ * A database served over HTTP, read with Range requests.
+ *
+ * Two reasons this exists beside the File System Access backend. A ctkDICOMDatabase published on a
+ * web server is a perfectly good read-only source - the layout is just files - and, unlike a
+ * directory picker, it can be driven from a test: the T3 browser harness serves
+ * logic/dicomdb/fixtures/db and exercises the same adapter the picker feeds, because File System
+ * Access needs a user gesture that CDP cannot synthesise.
+ *
+ * A server that ignores Range and returns 200 with the whole body is handled: the requested slice
+ * is taken from what came back, so a plain static server still works, just less efficiently.
+ *
+ * Writes are OPT IN, through `write: true`, and are plain PUTs. That is what lets a browser with
+ * no directory picker - Firefox and Safari have none - use this at all: a small local server in
+ * front of the database directory gives both halves of the flow, and the files a save PUTs land on
+ * disk where Slicer's Import can reach them. Without `write: true` the directory reports itself
+ * read-only, so the save panel says so instead of failing mid-write.
+ *
+ * @param baseUrl the directory's URL, with or without a trailing slash
+ * @param options.fetch overridable, for retry or auth
+ * @param options.write true to allow PUT
+ * @returns a database directory
+ */
+export function httpDatabaseDirectory(
+  baseUrl: string,
+  options: { fetch?: typeof fetch; write?: boolean } | typeof fetch = {},
+): DatabaseDirectory {
+  const settings = typeof options === "function" ? { fetch: options } : options;
+  const fetchImpl = settings.fetch ?? fetch;
+  const base = baseUrl.replace(/\/+$/, "") + "/";
+  const url = (path: string) => base + parts(path).map(encodeURIComponent).join("/");
+
+  const whole = async (path: string): Promise<Uint8Array | null> => {
+    try {
+      const response = await fetchImpl(url(path));
+      if (!response.ok) return null;
+      return new Uint8Array(await response.arrayBuffer());
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    readFile: whole,
+    async openFile(path) {
+      // HEAD first: a database file can be very large and the length is needed before any read.
+      let size = -1;
+      try {
+        const head = await fetchImpl(url(path), { method: "HEAD" });
+        if (!head.ok) return null;
+        size = Number(head.headers.get("content-length") ?? -1);
+      } catch {
+        return null;
+      }
+      if (!(size >= 0)) {
+        // No length: fall back to holding the file, which is the only correct thing left.
+        const bytes = await whole(path);
+        return bytes ? bytesAsSqliteFile(bytes) : null;
+      }
+      return {
+        async read(offset, length) {
+          const end = Math.min(size, offset + length) - 1;
+          if (end < offset) return new Uint8Array(0);
+          const response = await fetchImpl(url(path), {
+            headers: { Range: `bytes=${offset}-${end}` },
+          });
+          if (!response.ok) throw new Error(`${url(path)}: HTTP ${response.status}`);
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          // 206 gives exactly the range; 200 gives everything, so slice it ourselves.
+          return response.status === 206 ? bytes : bytes.subarray(offset, offset + length);
+        },
+        size: () => Promise.resolve(size),
+      };
+    },
+    async exists(path) {
+      try {
+        const response = await fetchImpl(url(path), { method: "HEAD" });
+        return response.ok;
+      } catch {
+        return false;
+      }
+    },
+    describe: () => baseUrl,
+    ...(settings.write
+      ? {
+        async writeFile(path: string, bytes: Uint8Array) {
+          const response = await fetchImpl(url(path), {
+            method: "PUT",
+            body: bytes as unknown as BodyInit,
+            headers: { "content-type": "application/octet-stream" },
+          });
+          if (!response.ok) {
+            throw new Error(`PUT ${url(path)}: HTTP ${response.status} ${response.statusText}`);
+          }
+        },
+      }
+      : {}),
   };
 }
 

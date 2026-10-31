@@ -387,7 +387,10 @@ export async function writeDicomSeg(options: WriteSegOptions): Promise<WrittenSe
   // BitsAllocated is 1, so PixelData is OB - dcmjs guesses from the dictionary's "ox" otherwise.
   dataset._vrMap = { ...(dataset._vrMap ?? {}), PixelData: "OB" };
 
-  const bytes = d.datasetToBuffer(dataset);
+  // datasetToDict().write(), NOT datasetToBuffer(): the latter wraps the result in Node's Buffer,
+  // which does not exist in a browser - and this module has to run in both (it is the same code
+  // path the page and SlicerAlbula's Deno server use). logic/mrcom/write.ts does the same.
+  const bytes = new Uint8Array(d.datasetToDict(dataset).write() as ArrayBuffer);
   const referencedInstances = ((): string[] => {
     const series = dataset.ReferencedSeriesSequence;
     const first = Array.isArray(series) ? series[0] : series;
@@ -397,7 +400,7 @@ export async function writeDicomSeg(options: WriteSegOptions): Promise<WrittenSe
   })();
 
   return {
-    bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes),
+    bytes,
     sopClassUID: SEG_SOP_CLASS,
     sopInstanceUID: String(dataset.SOPInstanceUID),
     seriesInstanceUID: String(dataset.SeriesInstanceUID),

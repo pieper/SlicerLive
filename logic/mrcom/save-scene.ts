@@ -328,15 +328,24 @@ export async function saveSceneToDicom(options: SaveSceneOptions): Promise<SaveS
   await options.directory.writeFile(readmePath, readme);
   files.push({ path: readmePath, bytes: readme.byteLength, kind: "readme" });
 
+  // describe() may already end in a slash (an HTTP base does), and "x//y" in a path a user is
+  // about to copy is a small thing that looks like a bug.
+  const where = `${options.directory.describe().replace(/\/+$/, "")}/${folder}`;
+  // A database reached over HTTP is a server in front of a directory, and it is that DIRECTORY
+  // Slicer imports - the URL would be useless in the Import dialog.
+  const served = /^https?:\/\//.test(options.directory.describe());
+
   return {
     folder,
-    location: `${options.directory.describe()}/${folder}`,
+    location: where,
     files,
     segmentations,
     segmentationSeriesUID: segSeriesUID,
     bundle,
     notes,
-    importHint:
-      `Open Slicer's DICOM module, press Import and choose ${options.directory.describe()}/${folder}`,
+    importHint: served
+      ? `Open Slicer's DICOM module, press Import and choose ${folder} inside the directory ` +
+        `${options.directory.describe()} serves`
+      : `Open Slicer's DICOM module, press Import and choose ${where}`,
   };
 }
