@@ -88,6 +88,17 @@ Deno.test({
       );
       assertEquals(series.map((s) => s.modality), ["CT", "MR"], "both series of the study");
 
+      // Opening the whole STUDY opens every image series in it, which is the other half of
+      // "browse a database and open studies from there".
+      const study = await cdp.eval<{ seriesInstanceUID: string; imageId: string }[]>(
+        `return await window.__openDicomStudy(${JSON.stringify(fixture.studyInstanceUID)});`,
+      );
+      assertEquals(
+        study.map((s) => s.seriesInstanceUID).sort(),
+        fixture.series.map((s) => s.series.seriesInstanceUID).sort(),
+        "both series of the study are in the scene",
+      );
+
       // --- open the CT series into the scene --------------------------------------------------
       const ct = fixture.series[0].series;
       const opened = await cdp.eval<{ imageId: string; instances: number }>(
@@ -206,10 +217,17 @@ Deno.test({
       const referenced = Array.isArray(naturalized.ReferencedSeriesSequence)
         ? naturalized.ReferencedSeriesSequence
         : [naturalized.ReferencedSeriesSequence];
+      // Item 0 is normatively the primary parent, and with two series loaded it has to be the one
+      // the segmentation was drawn on - not merely the last one opened.
       assertEquals(
         referenced[0].SeriesInstanceUID,
         ct.seriesInstanceUID,
-        "item 0 is the primary parent: the series the scene was made from",
+        "item 0 is the series the segmentation was drawn on",
+      );
+      assertEquals(
+        referenced.length,
+        3,
+        "both source series and the derived SEG series are all recorded",
       );
 
       // Nothing touched the database itself.

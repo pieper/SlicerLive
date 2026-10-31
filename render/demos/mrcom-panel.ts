@@ -50,6 +50,24 @@ export function registerMrcomPanel(shell: AppShell, opts: MrcomPanelOpts): void 
   const segmentationNodes = () =>
     [...opts.live.nodes.values()].filter((n) => n.type === "segmentation" && !!n.zarr);
 
+  /**
+   * Which series the bundle records as its primary parent.
+   *
+   * ReferencedSeriesSequence item 0 is normatively the parent (MRCOM-SCENE-BUNDLE.md section 3),
+   * so it should be the series the scene is ABOUT: the one the segmentation was drawn on. Only
+   * when there is no segmentation does "the last one opened" have to do.
+   */
+  function primaryParent(): string | undefined {
+    for (const node of segmentationNodes()) {
+      const sourceId = ((node.refs as Record<string, string[]> | undefined)?.source ?? [])[0];
+      const uid = sourceId
+        ? opts.live.nodes.get(sourceId)?.dicom?.seriesInstanceUID
+        : undefined;
+      if (uid && session.loaded.some((s) => s.seriesInstanceUID === uid)) return uid;
+    }
+    return session.loaded[session.loaded.length - 1]?.seriesInstanceUID;
+  }
+
   /** A segmentation's labelmap voxels, from its zarr descriptor through the blob store. */
   async function labelmap(nodeId: string): Promise<Uint8Array | null> {
     const node = opts.live.nodes.get(nodeId);
@@ -107,7 +125,7 @@ export function registerMrcomPanel(shell: AppShell, opts: MrcomPanelOpts): void 
         nodes: opts.live.nodes,
         blobs: (hash) => Promise.resolve(opts.store.get(hash) ?? null),
         sourceSeries: session.loaded,
-        primaryParentSeries: session.loaded[0].seriesInstanceUID,
+        primaryParentSeries: primaryParent(),
         labelmap,
         screenshot: captured,
         mode,
@@ -271,6 +289,7 @@ export function registerMrcomPanel(shell: AppShell, opts: MrcomPanelOpts): void 
           nodes: opts.live.nodes,
           blobs: (hash) => Promise.resolve(opts.store.get(hash) ?? null),
           sourceSeries: session.loaded,
+          primaryParentSeries: primaryParent(),
           labelmap,
           screenshot: captured,
           mode,

@@ -46,6 +46,9 @@ interface PickerWindow {
   showDirectoryPicker?(options?: { mode?: "read" | "readwrite"; id?: string }): Promise<DirectoryHandleLike>;
 }
 
+/** Modalities with no image pixels to reconstruct. Each needs its own reader - MRCOM-PLAN.md M6. */
+const NON_IMAGE_MODALITIES = new Set(["SEG", "SR", "PR", "RTSTRUCT", "RTPLAN", "RTDOSE", "KO", "REG"]);
+
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -236,6 +239,26 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
     }
   }
 
+  /** Open every series of a study that holds images, which is what "open the study" means. */
+  async function openStudy(uid: string): Promise<void> {
+    const database = session.database;
+    if (!database || busy) return;
+    const rows = await database.series(uid);
+    // SEG, SR, PR and the rest need their own readers (MRCOM-PLAN.md M6); say so rather than
+    // open nothing and look broken.
+    const images = rows.filter((r) => !NON_IMAGE_MODALITIES.has(r.modality.toUpperCase()));
+    const skipped = rows.length - images.length;
+    if (!images.length) {
+      status(`${uid}: no image series in it (${rows.map((r) => r.modality).join(", ")})`);
+      return;
+    }
+    for (const row of images) await openSeries(row);
+    status(
+      `opened ${images.length} series` +
+        (skipped ? `; skipped ${skipped} non-image series (SEG, SR and the like need M6)` : ""),
+    );
+  }
+
   function render(): void {
     if (!root) return;
     const open = !!session.database;
@@ -268,6 +291,12 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
             s.modalitiesInStudy.length ? ` &middot; ${escape(s.modalitiesInStudy.join(", "))}` : ""
           }${s.seriesCount !== null ? ` &middot; ${s.seriesCount} series` : ""}</span>
           </button>`))
+        }</div>${
+          studies.length
+            ? `<div class="sl-row"><button data-open-study="${escape(studyUID || (studies[0]?.studyInstanceUID ?? ""))}"${
+              busy || !studyUID ? " disabled" : ""
+            }>Open every image series of this study</button></div>`
+            : ""
         }</div>`
         : ""
     }
@@ -325,6 +354,7 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
         const target = (event.target as HTMLElement).closest("button") as HTMLElement | null;
         if (!target) return;
         if (target.dataset.patient) void choosePatient(target.dataset.patient);
+        else if (target.dataset.openStudy) void openStudy(target.dataset.openStudy);
         else if (target.dataset.study) void chooseStudy(target.dataset.study);
         else if (target.dataset.series) {
           const row = series.find((s) => s.seriesInstanceUID === target.dataset.series);
@@ -372,6 +402,10 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
     __dicomStudies: (uid?: string) => session.database?.studies(uid) ?? Promise.resolve([]),
     __dicomSeries: (uid?: string) => session.database?.series(uid) ?? Promise.resolve([]),
     __dicomInstances: (uid: string) => session.database?.instances(uid) ?? Promise.resolve([]),
+    __openDicomStudy: async (studyInstanceUID: string) => {
+      await openStudy(studyInstanceUID);
+      return session.loaded.map((s) => ({ seriesInstanceUID: s.seriesInstanceUID, imageId: s.imageId }));
+    },
     __openDicomSeries: async (seriesInstanceUID: string) => {
       const database = session.database;
       if (!database) throw new Error("no database open");
