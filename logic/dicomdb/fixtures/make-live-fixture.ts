@@ -1,6 +1,6 @@
 // Build a REAL ctkDICOMDatabase: CTK's own 0.8.1 schema, with actual DICOM instances in it.
 //
-//   deno run -A logic/dicomdb/fixtures/make-live-fixture.ts <outdir> [--anisotropic]
+//   deno run -A logic/dicomdb/fixtures/make-live-fixture.ts <outdir> [--anisotropic] [--real-layout]
 //
 // Two uses. The T3 browser test needs a database whose instances reconstruct into a volume, which
 // the committed Python fixture deliberately does not have (its instance files are stubs, because a
@@ -49,6 +49,8 @@ export interface LiveFixtureSeries {
 
 export interface LiveFixture {
   root: string;
+  /** Where ctkDICOM.sql ended up, relative to the root. */
+  databaseSubdir: string;
   patientID: string;
   patientName: string;
   studyInstanceUID: string;
@@ -72,6 +74,18 @@ export interface LiveFixtureOptions {
   patientID?: string;
   /** Root UID. Default is time-based, so two fixtures never collide in one database. */
   uid?: string;
+  /**
+   * Put ctkDICOM.sql in this subdirectory rather than at the root. The common real layout is
+   * `<root>/database/ctkDICOM.sql` beside `<root>/dicom/`, and granting `<root>` is what makes
+   * both reachable at once.
+   */
+  databaseSubdir?: string;
+  /**
+   * Store ABSOLUTE paths in Images.Filename, as ctkDICOMDatabase does when files were indexed in
+   * place rather than copied. The files are still written inside the root, so an adapter that
+   * follows the tail of the path can reach them and one that refuses absolutes cannot.
+   */
+  absolutePaths?: boolean;
 }
 
 /**
@@ -92,9 +106,11 @@ export async function makeLiveFixture(
   const patientID = options.patientID ?? "SL-FIXTURE-1";
   const spacing: [number, number] = options.anisotropic ? [0.8, 0.5] : [0.7, 0.7];
 
-  await Deno.mkdir(root, { recursive: true });
-  const databasePath = `${root}/ctkDICOM.sql`;
-  const cachePath = `${root}/ctkDICOMTagCache.sql`;
+  const subdir = (options.databaseSubdir ?? "").replace(/^\/+|\/+$/g, "");
+  const databaseDir = subdir ? `${root}/${subdir}` : root;
+  await Deno.mkdir(databaseDir, { recursive: true });
+  const databasePath = `${databaseDir}/ctkDICOM.sql`;
+  const cachePath = `${databaseDir}/ctkDICOMTagCache.sql`;
   for (const path of [databasePath, cachePath]) {
     try {
       await Deno.remove(path);
@@ -137,9 +153,10 @@ export async function makeLiveFixture(
       const relative = `dicom/${short(study)}/${short(series.seriesInstanceUID)}/${
         md5(series.sopInstanceUIDs[index])
       }.dcm`;
+      // The files always live under the root; only what the DATABASE records about them changes.
       await Deno.mkdir(`${root}/${relative.slice(0, relative.lastIndexOf("/"))}`, { recursive: true });
       await Deno.writeFile(`${root}/${relative}`, new Uint8Array(buffer));
-      files.push(relative);
+      files.push(options.absolutePaths ? `${root}/${relative}` : relative);
     }
     built.push({ series, modality: spec.modality, description: spec.description, files });
   }
@@ -217,7 +234,7 @@ export async function makeLiveFixture(
   database.close();
   cache.close();
 
-  return { root, patientID, patientName, studyInstanceUID: study, series: built };
+  return { root, databaseSubdir: subdir, patientID, patientName, studyInstanceUID: study, series: built };
 }
 
 if (import.meta.main) {
@@ -229,8 +246,16 @@ if (import.meta.main) {
     );
     Deno.exit(2);
   }
-  const fixture = await makeLiveFixture(root, { anisotropic: Deno.args.includes("--anisotropic") });
-  console.log(`wrote ${fixture.root}/ctkDICOM.sql`);
+  const fixture = await makeLiveFixture(root, {
+    anisotropic: Deno.args.includes("--anisotropic"),
+    // --real-layout reproduces what a database in the field looks like: ctkDICOM.sql in a
+    // `database` subdirectory beside the dicom tree, with absolute paths in Images.Filename.
+    ...(Deno.args.includes("--real-layout")
+      ? { databaseSubdir: "database", absolutePaths: true }
+      : {}),
+  });
+  const where = fixture.databaseSubdir ? `${fixture.root}/${fixture.databaseSubdir}` : fixture.root;
+  console.log(`wrote ${where}/ctkDICOM.sql`);
   for (const item of fixture.series) {
     console.log(
       `  ${item.modality.padEnd(3)} ${item.description.padEnd(12)} ` +

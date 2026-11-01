@@ -39,6 +39,14 @@ export interface DirectoryHandleLike {
     name: string,
     options?: { create?: boolean },
   ): Promise<DirectoryHandleLike>;
+  /** FileSystemDirectoryHandle is async-iterable; used to find a database one level down. */
+  entries?(): AsyncIterableIterator<[string, { kind: string }]>;
+}
+
+/** One child of a directory. */
+export interface DirectoryEntry {
+  name: string;
+  isDirectory: boolean;
 }
 
 /** A database directory: what the adapter needs to read from one. */
@@ -58,6 +66,14 @@ export interface DatabaseDirectory {
    * the database inconsistent.
    */
   writeFile?(path: string, bytes: Uint8Array): Promise<void>;
+  /**
+   * The immediate children of a directory. Absent when the backend cannot list (HTTP).
+   *
+   * Used for one thing: finding `ctkDICOM.sql` when the user granted the directory ABOVE the
+   * database, which is the common layout - the database directory sits beside the `dicom` tree it
+   * indexes, and granting the parent is what makes both reachable at once.
+   */
+  list?(path?: string): Promise<DirectoryEntry[]>;
 }
 
 /** A directory that can be written to. Narrowed with `isWritable`. */
@@ -124,6 +140,24 @@ export function fsaDatabaseDirectory(handle: DirectoryHandleLike): DatabaseDirec
       return (await fileHandle(path)) !== null;
     },
     describe: () => handle.name || "(granted directory)",
+    async list(path = "") {
+      let directory = handle;
+      try {
+        for (const segment of parts(path)) directory = await directory.getDirectoryHandle(segment);
+      } catch {
+        return [];
+      }
+      if (!directory.entries) return [];
+      const out: DirectoryEntry[] = [];
+      try {
+        for await (const [name, child] of directory.entries()) {
+          out.push({ name, isDirectory: child.kind === "directory" });
+        }
+      } catch {
+        // a revoked permission mid-iteration: report what was seen
+      }
+      return out;
+    },
     async writeFile(path, bytes) {
       const segments = parts(path);
       if (!segments.length) throw new Error("writeFile: no path");
@@ -150,6 +184,7 @@ export function fsaDatabaseDirectory(handle: DirectoryHandleLike): DatabaseDirec
 
 /** The Deno file APIs this uses, so the module does not depend on the Deno global being typed. */
 interface DenoLike {
+  readDir(path: string): AsyncIterable<{ name: string; isDirectory: boolean }>;
   readFile(path: string): Promise<Uint8Array>;
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
   mkdir(path: string, options: { recursive: boolean }): Promise<void>;
@@ -219,6 +254,17 @@ export function denoDatabaseDirectory(root: string, deno?: DenoLike): DatabaseDi
       }
     },
     describe: () => root,
+    async list(path = "") {
+      const out: DirectoryEntry[] = [];
+      try {
+        for await (const entry of api.readDir(path ? resolve(path) : root)) {
+          out.push({ name: entry.name, isDirectory: entry.isDirectory });
+        }
+      } catch {
+        return [];
+      }
+      return out;
+    },
     async writeFile(path, bytes) {
       const full = resolve(path);
       const parent = full.slice(0, full.lastIndexOf("/"));
@@ -348,6 +394,18 @@ export function memoryDatabaseDirectory(
     },
     exists: (path) => Promise.resolve(get(path) !== null),
     describe: () => label,
+    list: (path = "") => {
+      const prefix = normalise(path) ? normalise(path) + "/" : "";
+      const seen = new Map<string, boolean>();
+      for (const key of Object.keys(files)) {
+        if (!key.startsWith(prefix)) continue;
+        const rest = key.slice(prefix.length);
+        const slash = rest.indexOf("/");
+        if (slash < 0) seen.set(rest, false);
+        else seen.set(rest.slice(0, slash), true);
+      }
+      return Promise.resolve([...seen].map(([name, isDirectory]) => ({ name, isDirectory })));
+    },
     writeFile: (path, bytes) => {
       files[normalise(path)] = bytes;
       return Promise.resolve();

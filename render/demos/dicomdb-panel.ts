@@ -21,6 +21,7 @@ import {
   CTK_DATABASE_FILE,
   openCtkDicomDatabase,
   type PatientRow,
+  type InstanceRow,
   type SeriesRow,
   type StudyRow,
 } from "../../logic/dicomdb/ctk.ts";
@@ -150,27 +151,33 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
     render();
     try {
       const instances = await database.instances(row.seriesInstanceUID);
-      const reachable = instances.filter((i) => i.location.kind === "relative");
-      const elsewhere = instances.length - reachable.length;
-      if (!reachable.length) {
+      status(`reading ${instances.length} instance(s)…`);
+      // Every row is TRIED, including the absolutely-stored ones: when the user granted the
+      // directory above the database, the tail of an absolute path lands in the sibling dicom
+      // tree and the file is right there. Only what actually fails is reported.
+      const buffers: ArrayBuffer[] = [];
+      const unreachable: InstanceRow[] = [];
+      for (const instance of instances) {
+        const bytes = await database.readInstance(instance.sopInstanceUID);
+        if (!bytes) {
+          unreachable.push(instance);
+          continue;
+        }
+        buffers.push(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+      }
+      const elsewhere = unreachable.length;
+      if (!buffers.length) {
+        const kinds = [...new Set(unreachable.map((i) => i.location.kind))];
         status(
           `${row.seriesDescription || row.seriesInstanceUID}: none of its ${instances.length} ` +
-            `instance(s) are reachable from this directory (` +
-            `${instances.map((i) => i.location.kind).join(", ")})`,
+            `instance(s) could be read` +
+            (kinds.includes("absolute")
+              ? ` - they are stored by absolute path, outside this directory. Try opening the ` +
+                `folder ABOVE the database, the one that also holds the dicom tree.`
+              : kinds.includes("url")
+              ? ` - they are stored as URLs, which needs a network fetch this panel does not do yet`
+              : ""),
         );
-        return;
-      }
-      status(`reading ${reachable.length} instance(s)…`);
-      const buffers: ArrayBuffer[] = [];
-      const uids: string[] = [];
-      for (const instance of reachable) {
-        const bytes = await database.readInstance(instance.sopInstanceUID);
-        if (!bytes) continue;
-        buffers.push(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-        uids.push(instance.sopInstanceUID);
-      }
-      if (!buffers.length) {
-        status("none of the instance files could be read");
         return;
       }
       const parsed = await parseInstances(buffers);
@@ -229,7 +236,7 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
       opts.onLoaded?.({ imageId: loaded.imageId, dims: volume.dims, ijkToRAS: volume.ijkToRAS });
       status(
         `${volume.name}: ${volume.dims.join("x")} voxels from ${group.instances.length} instance(s)` +
-          (elsewhere ? `; ${elsewhere} instance(s) are stored outside this directory` : ""),
+          (elsewhere ? `; ${elsewhere} instance(s) could not be read` : ""),
       );
     } catch (error) {
       status(`could not open the series: ${(error as Error).message}`);
@@ -265,8 +272,9 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
     const list = root.querySelector(".mrcom-db-body") as HTMLElement;
     if (!open) {
       list.innerHTML =
-        `<p class="sl-hint">No database open. Pick the folder that holds <code>ctkDICOM.sql</code> ` +
-        `- in Slicer it is shown by the DICOM module under "DICOM database settings".</p>`;
+        `<p class="sl-hint">No database open. Pick the folder that holds <code>ctkDICOM.sql</code>, ` +
+        `or the folder above it - in Slicer the path is shown by the DICOM module under ` +
+        `"DICOM database settings".</p>`;
       return;
     }
     const rows = (items: string[]) => items.join("") || `<p class="sl-hint">nothing here</p>`;
@@ -338,7 +346,8 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
       el.innerHTML = `
         <h2>DICOM Database</h2>
         <p class="sl-hint">Browse the database 3D Slicer keeps, and open a series. Read only:
-          nothing here modifies <code>ctkDICOM.sql</code>.</p>
+          nothing here modifies <code>ctkDICOM.sql</code>. Pick the database folder, or the one
+          <b>above</b> it &mdash; which is what reaches a <code>dicom</code> tree stored beside it.</p>
         <div class="sl-row">
           <button class="sl-primary" data-act="pick">Open database&hellip;</button>
           <button data-act="reload">Reload</button>

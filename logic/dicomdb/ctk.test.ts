@@ -5,9 +5,11 @@
 // name and a NULL birth date, an instance stored by ABSOLUTE path, an instance with only a URL, and
 // a series whose DisplayedCount disagrees with its Images row count because of those two.
 import { assert, assertEquals } from "../../mrson/assert.ts";
-import { denoDatabaseDirectory, memoryDatabaseDirectory } from "./directory.ts";
+import { denoDatabaseDirectory, memoryDatabaseDirectory, readOnly } from "./directory.ts";
+import { makeLiveFixture } from "./fixtures/make-live-fixture.ts";
 import {
   CTK_DATABASE_FILE,
+  CTK_TAG_CACHE_FILE,
   humanReadablePatientName,
   locationOf,
   openCtkDicomDatabase,
@@ -200,8 +202,9 @@ Deno.test("ctk: opening the wrong directory says what went wrong", async () => {
   );
   assert(missing.includes("no ctkDICOM.sql in Downloads"), missing);
   // The message has to say what to pick instead, because picking the wrong folder is the single
-  // most likely way a user meets this.
-  assert(missing.includes("dicom/ folder"), missing);
+  // most likely way a user meets this - and that it already looked below.
+  assert(missing.includes("level(s) below it"), missing);
+  assert(missing.includes("the directory above it"), missing);
   // A SQLite file that is not a ctk database: name the missing table rather than fail later on a
   // null row. stress.sql is a real database with none of the DICOM tables.
   const stress = await Deno.readFile(FIXTURES + "stress.sql");
@@ -234,4 +237,117 @@ Deno.test("ctk: humanReadablePatientName matches ctk's displayed form", () => {
   assertEquals(humanReadablePatientName("Cher"), "Cher");
   assertEquals(humanReadablePatientName("^Given"), "Given");
   assertEquals(humanReadablePatientName(""), "");
+});
+
+Deno.test("ctk: the database is found when the directory ABOVE it was opened", async () => {
+  // The common layout: the database directory sits beside the dicom tree it indexes, so granting
+  // the parent is what makes both reachable at once.
+  const files: Record<string, Uint8Array> = {};
+  for (const name of [CTK_DATABASE_FILE, CTK_TAG_CACHE_FILE]) {
+    files[`database/${name}`] = await Deno.readFile(FIXTURES + name);
+  }
+  const db = await openCtkDicomDatabase(memoryDatabaseDirectory(files, "SteveData"));
+  assertEquals(db.subPath(), "database");
+  assertEquals(db.describe(), "SteveData/database");
+  assertEquals(db.schemaVersion(), "0.8.1");
+  assertEquals((await db.patients()).length, 2);
+  assertEquals(db.hasTagCache(), true, "the tag cache beside it is found too");
+});
+
+Deno.test("ctk: an absolutely-stored instance resolves into the granted tree", async () => {
+  // What a real database looks like when files were indexed in place: Images.Filename is an
+  // absolute path into a dicom tree BESIDE the database directory. Granting the parent is the
+  // only thing that makes it reachable, and the tail of the stored path is what locates it.
+  const encoder = new TextEncoder();
+  const files: Record<string, Uint8Array> = {};
+  for (const name of [CTK_DATABASE_FILE, CTK_TAG_CACHE_FILE]) {
+    files[`database/${name}`] = await Deno.readFile(FIXTURES + name);
+  }
+  // The fixture's absolute row points at /elsewhere/on/disk/indexed-in-place.dcm; put a file where
+  // its TAIL says, under the granted root - beside the database directory, as a real dicom tree is.
+  files["on/disk/indexed-in-place.dcm"] = encoder.encode("indexed in place");
+
+  const db = await openCtkDicomDatabase(memoryDatabaseDirectory(files, "SteveData"));
+  const uid = `${ROOT}.3.1.99`;
+  assertEquals(await db.pathOf(uid), "on/disk/indexed-in-place.dcm");
+  assertEquals(
+    new TextDecoder().decode((await db.readInstance(uid))!),
+    "indexed in place",
+    "the absolute path was followed into the granted tree",
+  );
+  // A URL-only row is still unreachable, and says so by being null rather than throwing.
+  assertEquals(await db.readInstance(`${ROOT}.3.1.98`), null);
+});
+
+Deno.test("ctk: an absolute path with nothing matching stays unreachable", async () => {
+  const db = await open();
+  // The committed fixture has no file at the absolute row's tail, so the search finds nothing.
+  assertEquals(await db.pathOf(`${ROOT}.3.1.99`), null);
+  assertEquals(await db.readInstance(`${ROOT}.3.1.99`), null);
+});
+
+Deno.test("ctk: the real-world layout opens from the parent, absolute paths and all", async () => {
+  // A database as it actually is in the field: ctkDICOM.sql in a `database` subdirectory beside
+  // the dicom tree it indexes, with ABSOLUTE paths in Images.Filename because the files were
+  // indexed in place. Granting the parent has to make the whole thing work; this is the case that
+  // sent a real user's browse to "none of its 64 instances are reachable".
+  const root = await Deno.makeTempDir({ prefix: "ctk-real-layout-" });
+  const fixture = await makeLiveFixture(root, {
+    size: 8,
+    slices: 4,
+    databaseSubdir: "database",
+    absolutePaths: true,
+  });
+  assertEquals(fixture.databaseSubdir, "database");
+
+  const db = await openCtkDicomDatabase(denoDatabaseDirectory(root));
+  assertEquals(db.subPath(), "database", "found one level down");
+  assertEquals((await db.patients()).length, 1);
+
+  const series = fixture.series[0].series;
+  const instances = await db.instances(series.seriesInstanceUID);
+  assertEquals(instances.length, 4);
+  // The rows really are absolute - this is not testing the easy case by accident.
+  assertEquals([...new Set(instances.map((i) => i.location.kind))], ["absolute"]);
+
+  // ... and every one of them is readable anyway, because its tail lands in the sibling tree.
+  for (const instance of instances) {
+    const bytes = await db.readInstance(instance.sopInstanceUID);
+    assert(bytes, `${instance.sopInstanceUID} should be readable from the parent directory`);
+    assertEquals(new TextDecoder().decode(bytes!.subarray(128, 132)), "DICM");
+  }
+  const path = await db.pathOf(instances[0].sopInstanceUID);
+  assert(path && path.startsWith("dicom/"), `resolved inside the granted tree: ${path}`);
+
+  await Deno.remove(root, { recursive: true });
+});
+
+Deno.test("ctk: opening the database directory itself still works for absolute paths", async () => {
+  // The other half: the user grants the database directory, and the absolute paths point into a
+  // dicom tree inside IT. The same tail search has to find them.
+  const root = await Deno.makeTempDir({ prefix: "ctk-abs-" });
+  const fixture = await makeLiveFixture(root, { size: 8, slices: 4, absolutePaths: true });
+  const db = await openCtkDicomDatabase(denoDatabaseDirectory(root));
+  assertEquals(db.subPath(), "");
+  const instances = await db.instances(fixture.series[0].series.seriesInstanceUID);
+  assertEquals([...new Set(instances.map((i) => i.location.kind))], ["absolute"]);
+  assert(await db.readInstance(instances[0].sopInstanceUID), "readable from the database directory");
+  await Deno.remove(root, { recursive: true });
+});
+
+Deno.test("ctk: a backend with no listing probes the conventional names", async () => {
+  // HTTP cannot list a directory, so the one-level-down search has to guess - and the guesses are
+  // the names people actually use. Without this, ?db=<url> could only ever open a database that
+  // sits at the root of what is served.
+  const files: Record<string, Uint8Array> = {};
+  for (const name of [CTK_DATABASE_FILE, CTK_TAG_CACHE_FILE]) {
+    files[`db/${name}`] = await Deno.readFile(FIXTURES + name);
+  }
+  const listless = readOnly(memoryDatabaseDirectory(files, "served"));
+  assertEquals(typeof (listless as { list?: unknown }).list, "function", "memory can list");
+  // Take the listing away, which is what an HTTP directory looks like.
+  const { list: _dropped, ...noList } = listless as Record<string, unknown>;
+  const db = await openCtkDicomDatabase(noList as unknown as Parameters<typeof openCtkDicomDatabase>[0]);
+  assertEquals(db.subPath(), "db");
+  assertEquals((await db.patients()).length, 2);
 });

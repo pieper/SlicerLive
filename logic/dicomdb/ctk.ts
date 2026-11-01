@@ -17,6 +17,15 @@ export const CTK_DATABASE_FILE = "ctkDICOM.sql";
 export const CTK_TAG_CACHE_FILE = "ctkDICOMTagCache.sql";
 /** The schema this adapter was written against. A different one is reported, not guessed at. */
 export const SUPPORTED_SCHEMA_VERSIONS = ["0.8.1"];
+/** How far below the granted directory to look for ctkDICOM.sql. */
+const SEARCH_DEPTH = 2;
+/**
+ * Conventional names for the database directory, probed when the backend cannot list.
+ *
+ * An HTTP directory has no listing, so the search has to guess; these are the names ctk, Slicer
+ * and the people who set them up actually use. A wrong guess costs one HEAD request.
+ */
+const DATABASE_DIRECTORY_NAMES = ["database", "db", "ctkDICOM", "DICOMDatabase", "dicomDatabase"];
 
 const text = (value: SqlValue): string => (value === null || value === undefined ? "" : String(value));
 const maybe = (value: SqlValue): string | null =>
@@ -127,6 +136,45 @@ export interface DicomDatabase {
 export interface OpenOptions {
   /** Load the tag cache too. Default true; it is a second file and may be absent. */
   tagCache?: boolean;
+  /**
+   * Look for the database below the directory given, not only in it. Default true.
+   *
+   * The common layout puts the database directory BESIDE the `dicom` tree it indexes, so granting
+   * the parent is what makes both reachable at once - and it is the only thing that makes an
+   * absolutely-stored `Images.Filename` resolvable, since those point into the sibling tree.
+   */
+  search?: boolean;
+}
+
+/** Where ctkDICOM.sql was found, relative to the directory the caller passed. */
+async function findDatabase(
+  directory: DatabaseDirectory,
+  search: boolean,
+): Promise<string | null> {
+  if (await directory.exists(CTK_DATABASE_FILE)) return "";
+  if (!search) return null;
+  if (!directory.list) {
+    // No listing (HTTP): probe the conventional names instead of giving up.
+    for (const name of DATABASE_DIRECTORY_NAMES) {
+      if (await directory.exists(`${name}/${CTK_DATABASE_FILE}`)) return name;
+    }
+    return null;
+  }
+  // Breadth first, so the shallowest database wins and a deep tree cannot cost much.
+  let level = [""];
+  for (let depth = 0; depth < SEARCH_DEPTH && level.length; depth++) {
+    const next: string[] = [];
+    for (const base of level) {
+      for (const entry of await directory.list(base)) {
+        if (!entry.isDirectory) continue;
+        const path = base ? `${base}/${entry.name}` : entry.name;
+        if (await directory.exists(`${path}/${CTK_DATABASE_FILE}`)) return path;
+        next.push(path);
+      }
+    }
+    level = next;
+  }
+  return null;
 }
 
 /**
@@ -140,18 +188,24 @@ export async function openCtkDicomDatabase(
   directory: DatabaseDirectory,
   options: OpenOptions = {},
 ): Promise<CtkDicomDatabase> {
-  const file = await directory.openFile(CTK_DATABASE_FILE);
-  if (!file) {
+  const base = await findDatabase(directory, options.search !== false);
+  if (base === null) {
     throw new Error(
-      `no ${CTK_DATABASE_FILE} in ${directory.describe()} - pick the DICOM database directory ` +
-        `itself, the one that also contains a dicom/ folder`,
+      `no ${CTK_DATABASE_FILE} in ${directory.describe()} or ${SEARCH_DEPTH} level(s) below it - ` +
+        `pick the DICOM database directory, or the directory above it (Slicer shows the path ` +
+        `under the DICOM module's "DICOM database settings")`,
     );
+  }
+  const prefix = base ? base + "/" : "";
+  const file = await directory.openFile(prefix + CTK_DATABASE_FILE);
+  if (!file) {
+    throw new Error(`${directory.describe()}/${prefix}${CTK_DATABASE_FILE} could not be read`);
   }
   const reader = await SqliteReader.open(file);
   for (const table of ["Patients", "Studies", "Series", "Images"]) {
     if (!reader.has(table)) {
       throw new Error(
-        `${directory.describe()}/${CTK_DATABASE_FILE} is a SQLite database but not a ` +
+        `${directory.describe()}/${prefix}${CTK_DATABASE_FILE} is a SQLite database but not a ` +
           `ctkDICOMDatabase: it has no ${table} table`,
       );
     }
@@ -165,7 +219,7 @@ export async function openCtkDicomDatabase(
 
   let tagCache: SqliteReader | null = null;
   if (options.tagCache !== false) {
-    const cacheFile = await directory.openFile(CTK_TAG_CACHE_FILE);
+    const cacheFile = await directory.openFile(prefix + CTK_TAG_CACHE_FILE);
     if (cacheFile) {
       try {
         const cacheReader = await SqliteReader.open(cacheFile);
@@ -177,7 +231,7 @@ export async function openCtkDicomDatabase(
     }
   }
 
-  return new CtkDicomDatabase(directory, reader, version, tagCache);
+  return new CtkDicomDatabase(directory, reader, version, tagCache, prefix);
 }
 
 export class CtkDicomDatabase implements DicomDatabase {
@@ -186,13 +240,67 @@ export class CtkDicomDatabase implements DicomDatabase {
     private readonly reader: SqliteReader,
     private readonly version: string,
     private readonly tagCache: SqliteReader | null,
+    /** Where the database sits inside the granted directory: "" or "sub/dir/". */
+    private readonly prefix: string = "",
   ) {}
 
   private cache = new Map<string, SqlRow[]>();
   private tagRows: Map<string, string> | null = null;
+  /**
+   * How an absolutely-stored path maps into this directory, once one has been worked out: drop
+   * `drop` leading segments of the stored path and join the rest onto `base`.
+   */
+  private absoluteMap: { drop: number; base: string } | null = null;
+
+  /**
+   * Turn an `Images.Filename` into a path inside the directory that was opened, or null.
+   *
+   * A relative filename is relative to the database directory, which is `prefix` here.
+   *
+   * An ABSOLUTE one is the interesting case, and a common one: ctkDICOMDatabase stores an absolute
+   * path whenever files were indexed in place rather than copied, and a browser cannot follow it
+   * out of the granted tree. But the usual layout puts the database directory beside the `dicom`
+   * tree it indexes, so if the user granted the directory ABOVE the database, the tail of that
+   * absolute path is reachable. So: try successively shorter tails until one exists, against the
+   * granted root first and then against the database's own directory. The offset that worked is
+   * remembered, because every instance of a database shares it - one search, then one probe each.
+   */
+  private async resolve(filename: string): Promise<string | null> {
+    if (!filename) return null;
+    const location = locationOf(filename, null);
+    if (location.kind === "relative") return this.prefix + location.path;
+    if (location.kind !== "absolute") return null;
+
+    const segments = filename.replace(/\\/g, "/").split("/").filter((p) => p.length > 0);
+    // A Windows drive letter is not a directory name anywhere.
+    if (/^[A-Za-z]:$/.test(segments[0] ?? "")) segments.shift();
+    const bases = this.prefix ? ["", this.prefix] : [""];
+
+    if (this.absoluteMap) {
+      const candidate = this.absoluteMap.base + segments.slice(this.absoluteMap.drop).join("/");
+      if (await this.directory.exists(candidate)) return candidate;
+      this.absoluteMap = null; // the layout is not what it was; work it out again
+    }
+    for (let drop = 0; drop < segments.length; drop++) {
+      for (const base of bases) {
+        const candidate = base + segments.slice(drop).join("/");
+        if (await this.directory.exists(candidate)) {
+          this.absoluteMap = { drop, base };
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
 
   describe(): string {
-    return this.directory.describe();
+    const base = this.directory.describe().replace(/\/+$/, "");
+    return this.prefix ? `${base}/${this.prefix.replace(/\/$/, "")}` : this.directory.describe();
+  }
+
+  /** Where the database sits inside the directory that was opened; "" when it is the directory. */
+  subPath(): string {
+    return this.prefix.replace(/\/$/, "");
   }
 
   schemaVersion(): string {
@@ -299,25 +407,25 @@ export class CtkDicomDatabase implements DicomDatabase {
     }));
   }
 
-  async readInstance(sopInstanceUID: string): Promise<Uint8Array | null> {
+  /** Where an instance's file is inside the opened directory, or null when it is out of reach. */
+  async pathOf(sopInstanceUID: string): Promise<string | null> {
     const rows = await this.table("Images");
     const row = rows.find((r) => text(r.SOPInstanceUID) === sopInstanceUID);
-    if (!row) return null;
-    const location = locationOf(maybe(row.Filename), maybe(row.URL));
-    // Only a relative path is reachable: an absolute one lies outside the granted directory, and a
-    // URL needs a fetch the caller should decide about rather than have done silently.
-    if (location.kind !== "relative") return null;
-    return await this.directory.readFile(location.path);
+    return row ? await this.resolve(text(row.Filename)) : null;
+  }
+
+  async readInstance(sopInstanceUID: string): Promise<Uint8Array | null> {
+    const path = await this.pathOf(sopInstanceUID);
+    // A URL-only row needs a fetch the caller should decide about rather than have done silently.
+    return path ? await this.directory.readFile(path) : null;
   }
 
   async readThumbnail(sopInstanceUID: string): Promise<Uint8Array | null> {
-    const rows = await this.table("Images");
-    const row = rows.find((r) => text(r.SOPInstanceUID) === sopInstanceUID);
-    const filename = row ? maybe(row.Filename) : null;
-    if (!filename || filename.startsWith("/")) return null;
-    // ctk stores a thumbnail at the same hashed sub-path under thumbs/, as a .png
-    const thumb = filename.replace(/^dicom\//, "thumbs/").replace(/\.dcm$/i, ".png");
-    return await this.directory.readFile(thumb);
+    const path = await this.pathOf(sopInstanceUID);
+    if (!path) return null;
+    // ctk stores a thumbnail at the same sub-path under thumbs/, as a .png
+    const thumb = path.replace(/(^|\/)dicom\//, "$1thumbs/").replace(/\.dcm$/i, ".png");
+    return thumb === path ? null : await this.directory.readFile(thumb);
   }
 
   async cachedTag(sopInstanceUID: string, tag: string): Promise<string | null> {
