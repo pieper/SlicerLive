@@ -59,11 +59,15 @@ export interface LiveFixture {
 
 export interface LiveFixtureOptions {
   /**
-   * Anisotropic in-plane PixelSpacing. OFF by default, and that default matters: SlicerLive and
-   * Slicer/ITK disagree about which element of PixelSpacing is the column spacing, so an
-   * anisotropic fixture makes a volume whose in-plane axes are swapped between the two. Every real
-   * CT and MR series has square pixels, where the question cannot arise. See
-   * docs/MRCOM-PLAN.md section 8.
+   * Anisotropic in-plane PixelSpacing, i.e. row spacing != column spacing. OFF by default.
+   *
+   * Turning it on reproduces an ITK bug rather than exercising ours: `DCMTKFileReader::GetSpacing`
+   * swaps PixelSpacing into (column, row) order correctly and then, when it cannot find all three
+   * spacings - which means a series with no SpacingBetweenSlices (0018,0088), i.e. most plain CT
+   * and MR - falls through to the end of the function and overwrites the swap. Slicer reaches it
+   * through the DCMTK reader approach, and through the default "GDCM with DCMTK fallback" whenever
+   * GDCM declines a series. Square pixels hide it completely, which is why it has survived.
+   * docs/MRCOM-PLAN.md section 4b has the measurements.
    */
   anisotropic?: boolean;
   /** Columns/rows per instance. Default 24. */

@@ -312,37 +312,86 @@ matters:
 | The bundle | loads as an ordinary RGB secondary capture showing the screenshot — the regression SlicerDataBundle could never claim, since its export never entered the database at all |
 | A copy-import into ctkDICOMDatabase | leaves the file **byte-identical**, `fileValue(f, "4d43,0010")` returns `MRCOM.MRSON.1` (the cheap detection M2 relies on), and the copy reads back through `logic/mrcom/read.ts` with the same nodes, blobs and screenshot |
 
-Two things that came out of that verification and are **not** fixed here:
+Two things came out of that verification that are **not** MRCOM bugs, and both were chased to the
+bottom. Neither is fixed here; §4b records where they actually live.
 
-- **In-plane `PixelSpacing` order.** Slicer's DICOM volume reader gives a series with
-  `PixelSpacing [0.8, 0.5]` an `ijkToRAS` with **0.8 along the column axis**; SlicerLive's
-  `reconstructSeries` (and `render/vendor/idc_tools/dicom-volume.js`, independently) use
-  `PixelSpacing[1]` there, which is what PS3.3 10.7.1.3 says — the first value is the spacing
-  *between adjacent rows*, i.e. vertical. The two therefore build volumes whose in-plane axes are
-  swapped for **anisotropic** pixels. It cannot arise for a real CT or MR series, which has square
-  pixels, and it is not an MRCOM bug — the SEG inherits its source's spacing untouched — but one of
-  the two readers is wrong and it is worth settling. `make-live-fixture.ts` defaults to isotropic
-  for exactly this reason, with `--anisotropic` to reproduce it.
-- **CIELab round trip.** dcmjs's `rgb2DICOMLAB` is self-consistent but uses a different white point
-  from the one Slicer/dcmqi decode with, so a saturated segment colour comes back shifted
-  (`[0.3, 0.5, 0.9]` → `[0.075, 0.51, 0.898]`). Cosmetic, and a dcmjs question rather than a
-  format one.
+### 4b. Two conformance findings from the Slicer verification
 
-### What the §3 revision invalidates
+**1. `PixelSpacing` order — an ITK bug, reachable from Slicer's defaults.**
 
-This is the honest list of what now has to change. None of it is wasted — the carrier, the private
-block, the manifest, the verification and the resolver seams are unaffected — but the bulk path is
-different from what is built.
+PS3.3 [10.7.1.3](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_10.7.html)
+is explicit and leaves nothing to interpret:
 
-| Built | Now needs |
+> The first Value is the row spacing in mm, that is the spacing between the centers of adjacent
+> rows, or vertical spacing. The second Value is the column spacing in mm, that is the spacing
+> between the centers of adjacent columns, or horizontal spacing.
+
+So `PixelSpacing[1]` belongs to the COLUMN (x, fastest-varying) axis. Every library that was
+checked gets this right — except one, and the exception is the one Slicer can reach:
+
+| | verdict | where |
+|---|---|---|
+| GDCM | correct | `gdcmImageHelper.cxx` — `sp.push_back(at.GetValue(1)); sp.push_back(at.GetValue(0))`, and an explicit `std::swap(sp[0], sp[1])` on the main path |
+| DCMTK | correct | `dcmimgle/libsrc/diimage.cc` — `PixelHeight` ← value 1, `PixelWidth` ← value 2 |
+| dcmqi | correct | `Itk2DicomConverter.cpp` — writes `spacing[1] \ spacing[0]` from ITK |
+| highdicom | correct | `spatial.py` — names them `spacing_between_rows` / `spacing_between_columns` and pairs each with the right index direction |
+| nibabel | correct | `nicom/dicomwrappers.py` — `np.fliplr(iop)` with `voxel_sizes = (ps[0], ps[1], zs)` |
+| dcmjs | correct | `adapters/VTKjs/Segmentation.js`, with the NB comment saying why |
+| SlicerLive | correct | `logic/readers/dicom-series.ts` and `render/vendor/idc_tools/dicom-volume.js` |
+| pydicom | no geometry in the library; its **`examples/image_processing/reslice.py`** gets all three aspect ratios wrong (two use the wrong element, one is inverted) |
+| **ITK, DCMTK backend** | **WRONG** | `Modules/IO/DCMTK/src/itkDCMTKFileReader.cxx` |
+
+`DCMTKFileReader::GetSpacing()` does the swap correctly:
+
+```cpp
+spacing[0] = _spacing[1];   // x gets the column spacing - right
+spacing[1] = _spacing[0];
+```
+
+...and then undoes it. When it cannot find all three spacings it falls through to the end of the
+function and overwrites what it already had:
+
+```cpp
+// not all (or no) spacing values could be found.
+spacing[0] = _spacing[0];   // the swap is gone
+spacing[1] = _spacing[1];
+spacing[2] = _spacing[2];
+return EXIT_FAILURE;
+```
+
+The missing value is almost always `SpacingBetweenSlices (0018,0088)`, which a plain single-frame
+CT or MR series does not carry. `itkDCMTKImageIO` ignores the `EXIT_FAILURE` and uses the spacing.
+Measured in Slicer 5.12.4 on a series with `Rows 4`, `Columns 8`, `PixelSpacing [1, 3]` (correct
+IJK spacing is `[3, 1, …]`):
+
+| reader approach | without (0018,0088) | with (0018,0088) |
+|---|---|---|
+| DCMTK | `[1, 3, 2]` **swapped** | `[3, 1, 2]` correct |
+| GDCM / Archetype | `[3, 1, 2]` correct | `[3, 1, 2]` correct |
+
+It is reachable from the shipped defaults: Slicer's default reader approach is *GDCM with DCMTK
+fallback*, so any series GDCM declines silently loads with its in-plane axes swapped. It is
+invisible for square pixels, which is why it has survived.
+
+**2. CIELab — dcmjs is right; Slicer's bundled DCMTK is behind.**
+
+DICOM encodes CIELab like the ICC PCS, whose reference white is **D50** (PS3.3 C.10.7.1.1), not
+sRGB's D65. DCMTK corrected its conversion in
+[88105877](https://github.com/DCMTK/dcmtk/commit/88105877) ("Aligned CIELab conversion with the ICC
+PCS (D50)", 2026-09-18), and dcmjs ported that in
+[#598](https://github.com/dcmjs-org/dcmjs/pull/598) (2026-10-13) — which is in the vendored build
+here. So a segment colour written by MRCOM is correct, and a Slicer older than the DCMTK fix decodes
+it with the pre-fix D65 maths. Decoding what dcmjs wrote for RGB `[0.3, 0.5, 0.9]` both ways settles
+it exactly:
+
+| | result |
 |---|---|
-| `write.ts` embeds segmentation and mesh bulk as blobs | emit a **SEG** per segmentation and a **Surface Segmentation** per mesh, reference them from the scene, and embed only per §3.5 |
-| `write.ts` produces one SC instance | produce a **derived series**: the SC plus the new SEG/surface instances, with the §3.4 lineage on each |
-| `WrittenBundle` returns one `bytes` | return **a set of instances**, each with its SOP/series UIDs |
-| `read.ts` restores bulk from the blob sequence | also **resolve the referenced SEG and surface instances**, which makes `logic/readers/dicom-seg.ts` an M1 task rather than M6 |
-| ~~`mrson/schema/bulk.schema.json` reserved `dicom-surface` for Surface Segmentation **or** Encapsulated STL/OBJ~~ | **done** — the encapsulated option is dropped (§3.3) |
-| ~~`MRCOM-SCENE-BUNDLE.md` §7.2–7.3 said segmentations and meshes are embedded~~ | **done** — §7 is rewritten to match §3 |
-| `logic/mrcom/sources/*` was to ship `dicom-seg` as provenance only | `dicom-seg` and `dicom-surface` become **resolvable**, not just recorded |
+| D50 + Bradford (fixed DCMTK, dcmjs) | `[0.3, 0.5, 0.9]` — what was written |
+| D65, no adaptation (pre-fix) | `[0.075, 0.51, 0.898]` |
+| what Slicer 5.12.4 displayed | `[0.075, 0.51, 0.898]` |
+
+Nothing to do in MRCOM or dcmjs; the shift disappears when Slicer picks up a DCMTK newer than
+2026-09-18.
 
 ### Next
 
