@@ -116,9 +116,12 @@ export function loadDcmjs(): Promise<Dcmjs> {
 
 const num = (v: unknown, d = 0): number => { const n = Number(Array.isArray(v) ? v[0] : v); return Number.isFinite(n) ? n : d; };
 
-/** Parse DICOM instance buffers into DicomInstance[] (drops non-image objects — SEG/SR/PR handled elsewhere). */
-export async function parseInstances(buffers: ArrayBuffer[]): Promise<DicomInstance[]> {
-  const dcmjs = await loadDcmjs();
+/** Parse DICOM instance buffers into DicomInstance[] (drops non-image objects — SEG/SR/PR handled elsewhere).
+ *  Pass `injected` to use a dcmjs the caller already has instead of the browser script-tag loader. */
+export async function parseInstances(buffers: ArrayBuffer[], injected?: Dcmjs): Promise<DicomInstance[]> {
+  // `injected` lets a caller that already has dcmjs hand it over - logic/mrcom/ loads its own
+  // vendored build through logic/mrcom/dcmjs.ts and must not depend on a script tag having run.
+  const dcmjs = injected ?? await loadDcmjs();
   const out: DicomInstance[] = [];
   for (const buf of buffers) {
     let ds: Record<string, unknown>;

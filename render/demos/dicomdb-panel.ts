@@ -33,6 +33,8 @@ import {
   isWritable,
 } from "../../logic/dicomdb/directory.ts";
 import { groupSeries, parseInstances, reconstructSeries } from "../../logic/readers/dicom-series.ts";
+import { voxelDigest, type VoxelArray } from "../../logic/mrcom/voxels.ts";
+import { registerLocalStudy } from "../../logic/mrcom/sources/local-study.ts";
 import { addLoadedSeries, onSessionChange, session, setDatabase } from "./dicomdb-session.ts";
 
 export interface DicomDbPanelOpts {
@@ -77,6 +79,16 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
     try {
       const database = await openCtkDicomDatabase(directory);
       setDatabase(database, directory);
+      // Anything the database holds can satisfy a bundle's references, with no code of its own:
+      // logic/mrcom/sources/local-study.ts takes the lookup as a parameter.
+      registerLocalStudy({
+        lookup: async (sopInstanceUID) => {
+          const bytes = await database.readInstance(sopInstanceUID);
+          return bytes
+            ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+            : null;
+        },
+      });
       patientUID = "";
       studyUID = "";
       patients = await database.patients();
@@ -197,6 +209,9 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
       const loaded = await loadVolumeIntoScene(opts.live, opts.store, volume, {
         name: row.seriesDescription || row.modality || "DICOM",
       });
+      // What makes reference mode verifiable later: without it, a resolver can re-reconstruct the
+      // series but cannot say whether the archive still holds the pixels the scene was made over.
+      const digest = await voxelDigest(volume.data as VoxelArray);
 
       // The provenance that makes hybrid mode possible: the image's bulk came from these
       // instances, so a bundle can reference them rather than carry hundreds of megabytes.
@@ -218,6 +233,7 @@ export function registerDicomDbPanel(shell: AppShell, opts: DicomDbPanelOpts): v
             ijkToRAS: volume.ijkToRAS,
             dtype: volume.dtype,
             rescale: "applied",
+            voxelDigest: digest,
           },
           retrieve: [{ scheme: "local-study", database: database.describe() }],
         },

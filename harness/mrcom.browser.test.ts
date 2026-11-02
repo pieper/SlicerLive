@@ -177,8 +177,24 @@ Deno.test({
       assertEquals(peek.kind, "mrcom");
       assert(peek.manifest.scene.nodes > 0, "the manifest counts the scene's nodes");
       const before = await cdp.evalJson<number>(`window.__views.live.nodes.size`);
-      await cdp.eval(`return await window.__mrcomOpenSaved("MRCOM/t3/scene.dcm");`);
+      const reopened = await cdp.eval<{ bytes: number }>(
+        `return await window.__mrcomOpenSaved("MRCOM/t3/scene.dcm");`,
+      );
+      assert(reopened.bytes > 0, "the saved bundle was read back");
       const after = await cdp.evalJson<number>(`window.__views.live.nodes.size`);
+
+      // The bundle references the CT rather than carrying it, so opening it had to fetch the
+      // instances back out of the database and re-reconstruct them. The status line reports what
+      // the resolver did; a reference left unresolved would say so.
+      const status = await cdp.evalJson<string>(
+        `document.getElementById("status")?.textContent ?? ""`,
+      );
+      console.log(`  reopen status: ${status}`);
+      assert(status.includes("referenced"), `the bundle is reference-mode: ${status}`);
+      assert(
+        !status.includes("voxelDigest") && !status.includes("not found"),
+        `resolution should be clean: ${status}`,
+      );
       assert(
         after > before,
         `loading the bundle ADDS nodes rather than clearing the scene (${before} -> ${after})`,

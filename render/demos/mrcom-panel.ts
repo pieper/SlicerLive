@@ -14,6 +14,7 @@ import { isWritable, type WritableDirectory } from "../../logic/dicomdb/director
 import { type SaveSceneReport, saveSceneToDicom } from "../../logic/mrcom/save-scene.ts";
 import { peekMrcomManifest, readMrcomBundle } from "../../logic/mrcom/read.ts";
 import { loadMrcomIntoScene } from "../../logic/mrcom/load.ts";
+import { resolveBundleBulk } from "../../logic/mrcom/resolve.ts";
 import type { MrcomModeRequest } from "../../logic/mrcom/format.ts";
 import { fetchZarrVolumeNative, type ZarrDesc } from "../zarr.ts";
 import { captureViewsInFrame } from "../capture.ts";
@@ -159,10 +160,31 @@ export function registerMrcomPanel(shell: AppShell, opts: MrcomPanelOpts): void 
       return;
     }
     const bundle = await readMrcomBundle(bytes);
-    const result = await loadMrcomIntoScene(opts.live, opts.store, bundle, { onCollision: "rename" });
+
+    // A reference-mode bundle carries no voxels. Resolve them BEFORE the scene reaches the
+    // renderer, which then sees an ordinary mrson scene and needs no changes
+    // (docs/MRCOM-PLAN.md section 3.8).
+    let nodes = bundle.nodes;
+    let resolved = "";
+    if (bundle.required.length) {
+      status(`${label}: resolving ${bundle.required.length} referenced blob(s)…`);
+      const result = await resolveBundleBulk(bundle.manifest, bundle.nodes, opts.store, {
+        onProgress: (p) => status(`${label}: ${p.msg}`),
+      });
+      nodes = result.nodes;
+      const problems = result.sources.flatMap((s) => s.problems);
+      resolved = result.sources.length
+        ? `; ${result.sources.filter((s) => s.chunks).length}/${result.sources.length} source(s) ` +
+          `resolved${problems.length ? ` — ${problems.join("; ")}` : ""}`
+        : "";
+    }
+
+    const result = await loadMrcomIntoScene(opts.live, opts.store, { ...bundle, nodes }, {
+      onCollision: "rename",
+    });
     status(
       `${label}: ${result.added.length} node(s) added, ${bundle.blobs.size} blob(s) embedded` +
-        (bundle.required.length ? `, ${bundle.required.length} still needed` : ""),
+        (bundle.required.length ? `, ${bundle.required.length} referenced` : "") + resolved,
     );
     render();
   }

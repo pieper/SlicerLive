@@ -18,6 +18,13 @@ const MODULES = [
   "./read.ts",
   "./load.ts",
   "./dcmjs.ts",
+  "./voxels.ts",
+  "./resolvers.ts",
+  "./resolve.ts",
+  "./sources/local-study.ts",
+  "./sources/wado-rs.ts",
+  "./sources/s3.ts",
+  "./sources/mcp.ts",
   "../bytes.ts",
   "../bulk.ts",
 ];
@@ -68,8 +75,16 @@ Deno.test("no logic/mrcom source mentions a DOM identifier", async () => {
   const here = new URL(".", import.meta.url).pathname;
   const offenders: string[] = [];
 
+  const files: string[] = [];
   for await (const entry of Deno.readDir(here)) {
-    if (!entry.isFile || !entry.name.endsWith(".ts")) continue;
+    if (entry.isFile) files.push(entry.name);
+  }
+  for await (const entry of Deno.readDir(here + "sources")) {
+    if (entry.isFile) files.push("sources/" + entry.name);
+  }
+  for (const name of files) {
+    const entry = { name };
+    if (!entry.name.endsWith(".ts")) continue;
     // tests may legitimately talk about the DOM; the modules may not
     if (entry.name.endsWith(".test.ts")) continue;
     const source = await Deno.readTextFile(here + entry.name);
