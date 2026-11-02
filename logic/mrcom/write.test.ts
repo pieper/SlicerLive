@@ -399,3 +399,134 @@ Deno.test("writing with no reference at all still produces a valid bundle", asyn
   assertEquals(read.dict["00080016"].Value, ["1.2.840.10008.5.1.4.1.1.7"]);
   assertEquals(written.coercions, []);
 });
+
+Deno.test("the Image IE references its source images, so the reference module describes something", async () => {
+  // dciodvfy on every bundle: "ReferencedSeriesSequence present but Instance does not reference
+  // Instances". The Common Instance Reference module says WHERE referenced instances live; the
+  // reference itself has to come from the Image IE (docs/MRCOM-SCENE-BUNDLE.md section 3.4).
+  const { nodes, blobs } = await scene();
+  const written = await writeMrcomBundle({ nodes, blobs: blobsOf(blobs), reference });
+  const natural = DicomMetaDictionary.naturalizeDataset(reopen(written.bytes).read.dict) as Record<
+    string,
+    unknown
+  >;
+
+  const source = natural.SourceImageSequence as Record<string, unknown>[];
+  assertEquals(
+    source.map((i) => i.ReferencedSOPInstanceUID),
+    ["1.2.3.1", "1.2.3.2"],
+    "the primary parent's instances, which is what the capture shows",
+  );
+  assertEquals(source[0].ReferencedSOPClassUID, "1.2.840.10008.5.1.4.1.1.2");
+  const purpose = (Array.isArray(source[0].PurposeOfReferenceCodeSequence)
+    ? source[0].PurposeOfReferenceCodeSequence[0]
+    : source[0].PurposeOfReferenceCodeSequence) as Record<string, unknown>;
+  assertEquals(purpose.CodeValue, "121322");
+  assertEquals(purpose.CodingSchemeDesignator, "DCM");
+
+  const derivation = (Array.isArray(natural.DerivationCodeSequence)
+    ? natural.DerivationCodeSequence[0]
+    : natural.DerivationCodeSequence) as Record<string, unknown>;
+  assertEquals(derivation.CodingSchemeDesignator, "99MRCOM");
+  assertEquals(derivation.CodeValue, "MRCOMBUNDLE");
+});
+
+Deno.test("PatientOrientation is present and empty, because there is no frame of reference", async () => {
+  // Type 2C on General Image: required when the image has no Frame of Reference, which a capture
+  // deliberately does not have (section 3.5). Absent is a conformance error; empty is the answer.
+  const { nodes, blobs } = await scene();
+  const written = await writeMrcomBundle({ nodes, blobs: blobsOf(blobs), reference });
+  const { read } = reopen(written.bytes);
+  const element = (read.dict as Record<string, { vr: string; Value: unknown[] }>)["00200020"];
+  assert(element, "PatientOrientation (0020,0020) must be present");
+  assertEquals(element.vr, "CS");
+  // dcmjs keeps a Type 2 empty as [""] in the dict; what reaches the file is a zero-length
+  // element, which dcmdump prints as "(no value available)".
+  assertEquals(
+    (element.Value ?? []).every((v) => v === ""),
+    true,
+    "and carries nothing, since it is unknown",
+  );
+  const natural = DicomMetaDictionary.naturalizeDataset(read.dict) as Record<string, unknown>;
+  assertEquals(natural.FrameOfReferenceUID, undefined, "a capture is not spatially registered");
+});
+
+Deno.test("a series in another study is declared, not left invisible", async () => {
+  // ReferencedSeriesSequence carries no study of its own, so instances outside the bundle's study
+  // are unfindable without StudiesContainingOtherReferencedInstancesSequence.
+  const { nodes, blobs } = await scene();
+  const written = await writeMrcomBundle({
+    nodes,
+    blobs: blobsOf(blobs),
+    reference: {
+      ...reference,
+      referencedSeries: [
+        { ...reference.referencedSeries[0], studyInstanceUID: "1.2.3.4" }, // the bundle's own study
+        { ...reference.referencedSeries[1], studyInstanceUID: "9.9.9" }, // a prior study
+        {
+          seriesInstanceUID: "1.2.5",
+          sopClassUID: "1.2.840.10008.5.1.4.1.1.2",
+          instances: ["1.2.5.1"],
+          studyInstanceUID: "9.9.9", // same other study: one item, two series
+        },
+      ],
+    },
+  });
+  const natural = DicomMetaDictionary.naturalizeDataset(reopen(written.bytes).read.dict) as Record<
+    string,
+    unknown
+  >;
+  assertEquals(natural.StudyInstanceUID, "1.2.3.4");
+  const others = natural.StudiesContainingOtherReferencedInstancesSequence as Record<
+    string,
+    unknown
+  >[];
+  assertEquals(others.length, 1, "grouped by study, not one item per series");
+  assertEquals(others[0].StudyInstanceUID, "9.9.9");
+  const series = others[0].ReferencedSeriesSequence as Record<string, unknown>[];
+  assertEquals(series.map((s) => s.SeriesInstanceUID), ["1.2.4", "1.2.5"]);
+  assertEquals(
+    (series[1].ReferencedInstanceSequence as Record<string, unknown>[])[0].ReferencedSOPInstanceUID,
+    "1.2.5.1",
+  );
+  // The bundle's own study must not be repeated there.
+  assertEquals(
+    others.some((o) => o.StudyInstanceUID === "1.2.3.4"),
+    false,
+  );
+});
+
+Deno.test("every series in the bundle's own study leaves the other-studies sequence absent", async () => {
+  const { nodes, blobs } = await scene();
+  const written = await writeMrcomBundle({ nodes, blobs: blobsOf(blobs), reference });
+  const natural = DicomMetaDictionary.naturalizeDataset(reopen(written.bytes).read.dict) as Record<
+    string,
+    unknown
+  >;
+  assertEquals(natural.StudiesContainingOtherReferencedInstancesSequence, undefined);
+});
+
+Deno.test("dates and times are local, with the UTC offset that makes them unambiguous", async () => {
+  // dcmjs derives these four from toISOString(), i.e. UTC, while DICOM reads a bare DA/TM as
+  // local time. A bundle written at 07:49 Eastern claimed 11:49.
+  const { nodes, blobs } = await scene();
+  const before = new Date();
+  const written = await writeMrcomBundle({ nodes, blobs: blobsOf(blobs), reference });
+  const natural = DicomMetaDictionary.naturalizeDataset(reopen(written.bytes).read.dict) as Record<
+    string,
+    unknown
+  >;
+
+  const p = (n: number) => String(n).padStart(2, "0");
+  const localDate = `${before.getFullYear()}${p(before.getMonth() + 1)}${p(before.getDate())}`;
+  assertEquals(natural.SeriesDate, localDate);
+  assertEquals(natural.ContentDate, localDate);
+  assertEquals(String(natural.SeriesTime).slice(0, 2), p(before.getHours()));
+  assertEquals(String(natural.ContentTime).slice(0, 2), p(before.getHours()));
+
+  const offset = String(natural.TimezoneOffsetFromUTC);
+  assert(/^[+-]\d{4}$/.test(offset), `(0008,0201) should be +hhmm or -hhmm, got ${offset}`);
+  const minutes = (offset[0] === "-" ? -1 : 1) *
+    (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(3)));
+  assertEquals(minutes, -before.getTimezoneOffset(), "and it must be THIS machine's offset");
+});

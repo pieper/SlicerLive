@@ -46,6 +46,12 @@ export interface ReferenceContext {
     seriesInstanceUID: string;
     sopClassUID?: string;
     instances?: string[];
+    /**
+     * The study this series belongs to. A series in a study OTHER than the bundle's own is
+     * declared in StudiesContainingOtherReferencedInstancesSequence, which is the only way a
+     * reader learns those instances are not where the bundle is. Omitted means "the same study".
+     */
+    studyInstanceUID?: string;
   }[];
   /** Overrides which series is recorded as the primary parent; defaults to referencedSeries[0]. */
   primaryParentSeries?: string;
@@ -100,6 +106,9 @@ const INHERITED: Record<string, string> = {
   PatientBirthDate: "DA",
   PatientSex: "CS",
   PatientAge: "AS",
+  // Type 2C on General Series, required when the body part is paired. A capture cannot evaluate
+  // that, so it carries the parent's answer when the parent has one and stays absent otherwise.
+  Laterality: "CS",
   StudyInstanceUID: "UI",
   StudyID: "SH",
   StudyDate: "DA",
@@ -108,6 +117,51 @@ const INHERITED: Record<string, string> = {
   AccessionNumber: "SH",
   ReferringPhysicianName: "PN",
 };
+
+/** A coded concept, in the (scheme, value, meaning) form DICOM states everywhere. */
+interface Code {
+  scheme: string;
+  value: string;
+  meaning: string;
+}
+
+/** DCM 113076 "Segmentation" has no analogue for a scene; 99MRCOM is this format's own scheme. */
+const DERIVATION_CODE: Code = {
+  scheme: "99MRCOM",
+  value: "MRCOMBUNDLE",
+  meaning: "MRCOM mrson scene bundle",
+};
+const SOURCE_IMAGE_CODE: Code = {
+  scheme: "DCM",
+  value: "121322",
+  meaning: "Source image for image processing operation",
+};
+
+const codeItem = (code: Code) => ({
+  CodeValue: code.value,
+  CodingSchemeDesignator: code.scheme,
+  CodeMeaning: code.meaning,
+});
+
+/**
+ * DA, TM and the UTC offset for one moment, in LOCAL time.
+ *
+ * dcmjs derives SeriesDate/SeriesTime/ContentDate/ContentTime from `DicomMetaDictionary.date()`
+ * and `.time()`, which are `toISOString()` slices and therefore UTC. DICOM reads a bare DA/TM as
+ * local time unless Timezone Offset From UTC (0008,0201) says otherwise, so a bundle written at
+ * 07:49 Eastern claimed 11:49. Writing local time AND the offset states the moment unambiguously.
+ */
+function localStamp(at: Date = new Date()): { date: string; time: string; offset: string } {
+  const p = (n: number, w = 2) => String(n).padStart(w, "0");
+  // getTimezoneOffset() is minutes to ADD to local to get UTC, i.e. the opposite sign of DICOM's.
+  const minutes = -at.getTimezoneOffset();
+  const sign = minutes < 0 ? "-" : "+";
+  return {
+    date: `${at.getFullYear()}${p(at.getMonth() + 1)}${p(at.getDate())}`,
+    time: `${p(at.getHours())}${p(at.getMinutes())}${p(at.getSeconds())}`,
+    offset: `${sign}${p(Math.floor(Math.abs(minutes) / 60))}${p(Math.abs(minutes) % 60)}`,
+  };
+}
 
 /**
  * Write an MRCOM scene bundle.
@@ -205,6 +259,9 @@ export async function writeMrcomBundle(options: WriteBundleOpts): Promise<Writte
     ? framePixels(options.screenshot, { maxEdge: options.maxEdge })
     : placeholderPixels();
 
+  const primaryParentSeries = options.reference?.primaryParentSeries ??
+    options.reference?.referencedSeries?.[0]?.seriesInstanceUID;
+
   const referencedSeries = (options.reference?.referencedSeries ?? []).map((series) => ({
     SeriesInstanceUID: series.seriesInstanceUID,
     instances: (series.instances ?? []).map((instance) => ({
@@ -213,7 +270,12 @@ export async function writeMrcomBundle(options: WriteBundleOpts): Promise<Writte
     })),
   }));
 
+  const stamp = localStamp();
   const capture = new SecondaryCapture([derivationReference], {
+    SeriesDate: stamp.date,
+    SeriesTime: stamp.time,
+    ContentDate: stamp.date,
+    ContentTime: stamp.time,
     SeriesDescription: options.seriesDescription ?? "MRCOM Scene Bundle",
     SeriesNumber: String(options.seriesNumber ?? 9701),
     Manufacturer: options.producer ?? "SlicerLive",
@@ -254,6 +316,50 @@ export async function writeMrcomBundle(options: WriteBundleOpts): Promise<Writte
     nodeList.length,
     referencedSeries.length,
   );
+  dataset.DerivationCodeSequence = [codeItem(DERIVATION_CODE)];
+  dataset.TimezoneOffsetFromUTC = stamp.offset;
+
+  // Type 2C on General Image: required when the image has no Frame of Reference, which an MRCOM
+  // bundle deliberately does not (section 3.5 - a capture is not spatially registered).
+  dataset.PatientOrientation = "";
+
+  // The Common Instance Reference module says WHERE referenced instances live; the reference
+  // itself has to come from the Image IE, or the module describes nothing. Without this,
+  // dciodvfy reports "ReferencedSeriesSequence present but Instance does not reference Instances".
+  const parent = options.reference?.referencedSeries?.find((series) =>
+    series.seriesInstanceUID === primaryParentSeries
+  ) ?? options.reference?.referencedSeries?.[0];
+  const sourceImages = (parent?.instances ?? []).map((instance) => ({
+    ReferencedSOPClassUID: parent?.sopClassUID,
+    ReferencedSOPInstanceUID: instance,
+    PurposeOfReferenceCodeSequence: [codeItem(SOURCE_IMAGE_CODE)],
+  }));
+  if (sourceImages.length) dataset.SourceImageSequence = sourceImages;
+
+  // Instances in another study are invisible to a reader that only has ReferencedSeriesSequence,
+  // which carries no study of its own.
+  const elsewhere = (options.reference?.referencedSeries ?? []).filter((series) =>
+    series.studyInstanceUID && series.studyInstanceUID !== studyInstanceUID
+  );
+  if (elsewhere.length) {
+    const byStudy = new Map<string, typeof elsewhere>();
+    for (const series of elsewhere) {
+      const study = series.studyInstanceUID!;
+      byStudy.set(study, [...(byStudy.get(study) ?? []), series]);
+    }
+    dataset.StudiesContainingOtherReferencedInstancesSequence = [...byStudy].map((
+      [study, list],
+    ) => ({
+      StudyInstanceUID: study,
+      ReferencedSeriesSequence: list.map((series) => ({
+        SeriesInstanceUID: series.seriesInstanceUID,
+        ReferencedInstanceSequence: (series.instances ?? []).map((instance) => ({
+          ReferencedSOPClassUID: series.sopClassUID,
+          ReferencedSOPInstanceUID: instance,
+        })),
+      })),
+    }));
+  }
 
   // ---- 6. the manifest -------------------------------------------------------------------------
   const required: RequiredBulk[] = [...toReference].map((hash) => {
@@ -276,9 +382,6 @@ export async function writeMrcomBundle(options: WriteBundleOpts): Promise<Writte
   if (options.blobBase && /^https?:/i.test(options.blobBase)) {
     manifestSources.push({ kind: "blob-base", url: options.blobBase });
   }
-
-  const primaryParentSeries = options.reference?.primaryParentSeries ??
-    referencedSeries[0]?.SeriesInstanceUID;
 
   const manifest: MrcomManifest = {
     mrcom: 1,

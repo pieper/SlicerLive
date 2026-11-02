@@ -40,6 +40,8 @@ import { type WriteBundleOpts, type WrittenBundle, writeMrcomBundle } from "./wr
 /** One source series, with the bytes a SEG needs to reference it properly. */
 export interface SourceSeries {
   seriesInstanceUID: string;
+  /** The study it belongs to; lets a bundle declare instances that live in another study. */
+  studyInstanceUID?: string;
   sopClassUID?: string;
   /** Part 10 bytes of the series' instances. */
   instances: ArrayBuffer[];
@@ -268,19 +270,17 @@ export async function saveSceneToDicom(options: SaveSceneOptions): Promise<SaveS
   // --- the scene bundle ----------------------------------------------------------------------
   // Item 0 is the primary parent, normatively. The SEG series we just wrote follows, so a reader
   // that only understands standard attributes still sees the whole derived set.
+  const seriesReference = (series: SourceSeries) => ({
+    seriesInstanceUID: series.seriesInstanceUID,
+    ...(series.sopClassUID ? { sopClassUID: series.sopClassUID } : {}),
+    ...(series.sopInstanceUIDs ? { instances: series.sopInstanceUIDs } : {}),
+    ...(series.studyInstanceUID ? { studyInstanceUID: series.studyInstanceUID } : {}),
+  });
   const referencedSeries = [
-    {
-      seriesInstanceUID: primary.seriesInstanceUID,
-      ...(primary.sopClassUID ? { sopClassUID: primary.sopClassUID } : {}),
-      ...(primary.sopInstanceUIDs ? { instances: primary.sopInstanceUIDs } : {}),
-    },
+    seriesReference(primary),
     ...options.sourceSeries
       .filter((s) => s.seriesInstanceUID !== primary.seriesInstanceUID)
-      .map((s) => ({
-        seriesInstanceUID: s.seriesInstanceUID,
-        ...(s.sopClassUID ? { sopClassUID: s.sopClassUID } : {}),
-        ...(s.sopInstanceUIDs ? { instances: s.sopInstanceUIDs } : {}),
-      })),
+      .map(seriesReference),
     ...(segSeriesUID
       ? [{
         seriesInstanceUID: segSeriesUID,

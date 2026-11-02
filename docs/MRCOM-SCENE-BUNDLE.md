@@ -195,11 +195,19 @@ Every mode writes these. **Lineage must be legible without the private block.**
                   (0008,1150) ReferencedSOPClassUID
                   (0008,1155) ReferencedSOPInstanceUID
 (0008,1200) StudiesContainingOtherReferencedInstancesSequence  ← a referenced SEG in another study
-(0008,2112) SourceImageSequence (+ PurposeOfReferenceCodeSequence)
+(0008,2112) SourceImageSequence (+ PurposeOfReferenceCodeSequence)  ← the primary parent's instances
 (0008,2111) DerivationDescription
             "MRCOM mrson scene bundle (hybrid), 42 nodes, 2 source series"
-(0008,9215) DerivationCodeSequence
+(0008,9215) DerivationCodeSequence          ← (99MRCOM, MRCOMBUNDLE)
+(0020,0020) PatientOrientation              ← present and EMPTY: no frame of reference (§3.5)
+(0008,0201) TimezoneOffsetFromUTC           ← with LOCAL SeriesDate/Time and ContentDate/Time
 ```
+
+`SourceImageSequence` is not decoration. The Common Instance Reference module says *where*
+referenced instances live; the reference itself has to come from the Image IE, or the module
+describes nothing — which is what `dciodvfy` means by "ReferencedSeriesSequence present but Instance
+does not reference Instances". It carries the primary parent's instances, which is what the capture
+shows.
 
 This is the Common Instance Reference module (PS3.3 C.12.2), type U on the Secondary Capture IOD — the
 standard-legal home for exactly this information.
