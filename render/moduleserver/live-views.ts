@@ -510,7 +510,13 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     const id = stateNode("segmentEditor")?.id; if (!id) return;
     const pts = brushStroke.points.slice(brushStroke.lastSent);
     if (pts.length === 0) return;
-    const send = brushStroke.lastSent > 0 ? [brushStroke.lastPt, ...pts] : pts;   // overlap with the previous batch
+    // Overlap the previous batch by STROKE_OVERLAP points, not one: the smoothed curve through a
+    // point depends on its neighbours on BOTH sides, so a batch that merely starts where the last
+    // ended still bends differently near the join. Re-stamping the overlap is free - painting a
+    // voxel it already holds is a no-op.
+    const send = brushStroke.lastSent > 0
+      ? [...brushStroke.points.slice(Math.max(0, brushStroke.lastSent - STROKE_OVERLAP), brushStroke.lastSent), ...pts]
+      : pts;
     const pl = brushStroke.cell.plane!;
     const normal: Vec3 = pl.basis ? pl.basis.nDir : pl.orient === "axial" ? [0, 0, 1] : pl.orient === "coronal" ? [0, 1, 0] : [1, 0, 0];
     const P = (stateNode("segmentEditor")?.params as Record<string, string> | undefined) ?? {};

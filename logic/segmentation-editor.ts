@@ -12,6 +12,7 @@ import { chunksForBox, LocalBlobStore, volumeToZarr } from "./ingest.ts";
 import { applyAutoThreshold, applyIslands, applyLogical, applyMargin, applySmoothing, applyThreshold, segmentStatistics, type LogicalOp, type OverwriteMode, type SegmentStats } from "./segment-effects.ts";
 import type { ThresholdMethod } from "../algorithms/kernels/auto-threshold.ts";
 import { applyRowMajor, type Vec3 } from "../render/mat4.ts";
+import { smoothStroke } from "./stroke-path.ts";
 import { invertRowMajor } from "./transforms.ts";
 
 let segSeq = 0;
@@ -214,16 +215,10 @@ export async function paintStroke(live: LiveScene, segId: string, points: Vec3[]
   };
 
   const stepMm = Math.max(0.5, Math.min(r, sx, sy, sz) * 0.5 || r * 0.5);   // dense enough to overlap adjacent stamps
-  let prev: Vec3 | null = null;
-  for (const p of points) {
-    if (prev) {
-      const seg: Vec3 = [p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]];
-      const len = Math.hypot(seg[0], seg[1], seg[2]);
-      const steps = Math.max(1, Math.ceil(len / stepMm));
-      for (let sIdx = 1; sIdx <= steps; sIdx++) { const t = sIdx / steps; stamp([prev[0] + seg[0] * t, prev[1] + seg[1] * t, prev[2] + seg[2] * t]); }
-    } else stamp(p);
-    prev = p;
-  }
+  // The pointer's samples are treated as points ON the curve the hand drew, not as the curve
+  // itself: joining them with chords turns a fast arc into a zigzag, and a fast arc is exactly
+  // when frames get dropped. logic/stroke-path.ts does the resampling and keeps real corners.
+  for (const p of smoothStroke(points, { stepMm })) stamp(p);
   if (hiI >= loI) {
     for (const key of chunksForBox(c.dims, [loI, loJ, loK], [hiI, hiJ, hiK])) c.touched.add(key);
   }
