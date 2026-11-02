@@ -27,6 +27,7 @@ import { registerVolumesPanel } from "./volumes-panel.ts";
 import { registerSegEditorPanel } from "./seg-editor-panel.ts";
 import { registerDicomDbPanel } from "./dicomdb-panel.ts";
 import { registerMrcomPanel } from "./mrcom-panel.ts";
+import { registerAnnotatorPanel } from "./annotator-panel.ts";
 import { installSegHooks } from "./seg-hooks.ts";
 import { commitPaint, paintStroke } from "../../logic/segmentation-editor.ts";
 import { LocalBlobStore } from "../../logic/ingest.ts";
@@ -167,6 +168,7 @@ async function main() {
       views.fitVolume(lo, hi, ijkToRAS);
     },
   });
+  registerAnnotatorPanel(shell, { onStatus: status });
   registerVolumesPanel(shell, { live: views.live, onStatus: status });
   registerSegEditorPanel(shell, { live: views.live, store, onStatus: status });
   registerMrcomPanel(shell, {

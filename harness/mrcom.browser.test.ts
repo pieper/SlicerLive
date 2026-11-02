@@ -132,6 +132,30 @@ Deno.test({
       );
       assert(effect.voxels > 0, `the threshold painted something (${effect.voxels} voxels)`);
 
+      // --- who is doing the work ----------------------------------------------------------------
+      // Ground truth from several experts has to carry its own attribution, so the save path
+      // stamps it. Set it the way the panel does.
+      // The harness runs in a persistent Chrome profile, so clear it rather than assume it is new.
+      await cdp.eval(
+        `localStorage.removeItem("sl.annotator"); return window.__setProvenance({ family: "", given: "", suffix: "", orcid: "", institution: "", department: "", protocolId: "", siteId: "", subjectId: "" });`,
+      );
+      const gapsBefore = await cdp.evalJson<string[]>(`window.__provenanceGaps()`);
+      assert(gapsBefore.length > 0, `an empty profile is incomplete, and says so: ${gapsBefore}`);
+      await cdp.eval(`return window.__setProvenance(${
+    JSON.stringify({
+      family: "Doe",
+      given: "Jane",
+      suffix: "MD",
+      orcid: "0000-0002-1825-0097",
+      institution: "Brigham and Women's Hospital",
+      department: "Radiology",
+      protocolId: "LNQ-2026",
+      siteId: "BWH",
+      subjectId: "LNQ-0042",
+    })
+  });`);
+      assertEquals(await cdp.evalJson<string[]>(`window.__provenanceGaps()`), []);
+
       // --- capture the views ------------------------------------------------------------------
       // A WebGPU grab is only reliable inside a rendered frame (render/capture.ts), and a blank
       // one would silently become a flat placeholder in the bundle, so check it explicitly.
@@ -212,6 +236,25 @@ Deno.test({
       assertEquals(Number(dataset.Rows), 24);
       assertEquals(Number(dataset.Columns), 24);
       assertEquals(dataset.StudyInstanceUID, fixture.studyInstanceUID, "it lands in the source study");
+
+      // The attribution is on the SEG, in standard attributes - which is what survives a
+      // de-identifier, unlike anything in the private block.
+      assertEquals(String(dataset.ContentCreatorName), "Doe^Jane^^^MD");
+      assertEquals(dataset.InstitutionName, "Brigham and Women's Hospital");
+      assertEquals(dataset.ClinicalTrialProtocolID, "LNQ-2026");
+      assertEquals(dataset.ClinicalTrialSubjectID, "LNQ-0042");
+      const identification = (Array.isArray(dataset.ContentCreatorIdentificationCodeSequence)
+        ? dataset.ContentCreatorIdentificationCodeSequence[0]
+        : dataset.ContentCreatorIdentificationCodeSequence) as Record<string, unknown>;
+      const person = (Array.isArray(identification.PersonIdentificationCodeSequence)
+        ? identification.PersonIdentificationCodeSequence[0]
+        : identification.PersonIdentificationCodeSequence) as Record<string, unknown>;
+      // The URN is 37 characters, so DICOM pads it to even length with a trailing space (PS3.5).
+      // pydicom strips that on read; dcmjs does not, so trim before comparing.
+      assertEquals(
+        String(person.URNCodeValue).trim(),
+        "https://orcid.org/0000-0002-1825-0097",
+      );
       // Count the on bits: this is the number the page reported, arrived at independently.
       let pixelData = dataset.PixelData;
       if (Array.isArray(pixelData)) pixelData = pixelData[0];

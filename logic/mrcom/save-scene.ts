@@ -26,6 +26,7 @@
 
 import type { MrsonNode } from "../../render/mrson.ts";
 import { type WritableDirectory } from "../dicomdb/directory.ts";
+import type { Provenance } from "../dicom/annotator.ts";
 import {
   type CodeTuple,
   type SegmentSpec,
@@ -67,6 +68,8 @@ export interface SaveSceneOptions {
   screenshot?: CapturedFrame;
   mode?: MrcomModeRequest;
   seriesDescription?: string;
+  /** Who made the annotations and which cohort they belong to; stamped on every object written. */
+  provenance?: Provenance;
   /** Passed through to the bundle writer. */
   bundle?: Partial<Pick<WriteBundleOpts, "producer" | "producerVersion" | "maxBytes" | "blobBase">>;
 }
@@ -242,7 +245,8 @@ export async function saveSceneToDicom(options: SaveSceneOptions): Promise<SaveS
         seriesNumber: 9702,
         seriesInstanceUID: segSeriesUID,
         instanceNumber: segmentations.length + 1,
-        contentCreatorName: "SlicerLive",
+        ...(options.provenance ? { provenance: options.provenance } : {}),
+        ...(options.provenance?.annotator?.name ? {} : { contentCreatorName: "SlicerLive" }),
       });
       segSeriesUID = written.seriesInstanceUID;
       segmentations.push(written);
@@ -295,6 +299,7 @@ export async function saveSceneToDicom(options: SaveSceneOptions): Promise<SaveS
     blobs: options.blobs,
     mode: options.mode ?? "auto",
     screenshot: options.screenshot,
+    ...(options.provenance ? { provenance: options.provenance } : {}),
     reference: {
       // Real tags from a real instance: never a Displayed* column from the index, which holds
       // reformatted values that violate VR limits (docs/MRCOM-PLAN.md section 2b).

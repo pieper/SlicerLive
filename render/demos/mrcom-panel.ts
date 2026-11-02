@@ -19,6 +19,7 @@ import type { MrcomModeRequest } from "../../logic/mrcom/format.ts";
 import { fetchZarrVolumeNative, type ZarrDesc } from "../zarr.ts";
 import { captureViewsInFrame } from "../capture.ts";
 import { onSessionChange, session } from "./dicomdb-session.ts";
+import { currentProvenance, provenanceIsComplete } from "./annotator-panel.ts";
 
 export interface MrcomPanelOpts {
   live: LiveScene;
@@ -130,6 +131,7 @@ export function registerMrcomPanel(shell: AppShell, opts: MrcomPanelOpts): void 
         labelmap,
         screenshot: captured,
         mode,
+        provenance: currentProvenance("mrcom-poc"),
         bundle: { producer: "SlicerLive", producerVersion: "mrcom-poc" },
       });
       last = report;
@@ -208,6 +210,11 @@ export function registerMrcomPanel(shell: AppShell, opts: MrcomPanelOpts): void 
     }</li>
         <li>Segmentations: ${
       segs.length ? segs.map((s) => escape(String(s.name ?? s.id))).join(", ") : "<span class='sl-hint'>none</span>"
+    }</li>
+        <li>Attribution: ${
+      provenanceIsComplete()
+        ? escape(currentProvenance().annotator?.name ?? "")
+        : `<b>incomplete</b> <span class='sl-hint'>— see the Annotator panel</span>`
     }</li>
         <li>Capture: ${
       capture
@@ -315,6 +322,7 @@ export function registerMrcomPanel(shell: AppShell, opts: MrcomPanelOpts): void 
           labelmap,
           screenshot: captured,
           mode,
+          provenance: currentProvenance("mrcom-poc"),
           bundle: { producer: "SlicerLive", producerVersion: "mrcom-poc" },
         });
         render();

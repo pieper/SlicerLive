@@ -23,6 +23,7 @@
 // DOM-free: bytes in, bytes out, dcmjs injected or loaded by logic/mrcom/dcmjs.ts.
 
 import { type Dcmjs, getDcmjs } from "../mrcom/dcmjs.ts";
+import { type Provenance, provenanceAttributes } from "./annotator.ts";
 
 /** SOP Class UID of Segmentation Storage. */
 export const SEG_SOP_CLASS = "1.2.840.10008.5.1.4.1.1.66.4";
@@ -84,6 +85,12 @@ export interface WriteSegOptions {
   /** InstanceNumber, for several SEG objects sharing one derived series. Default 1. */
   instanceNumber?: number;
   contentCreatorName?: string;
+  /**
+   * Who made this, which cohort it belongs to, and what wrote it. Stamped into standard DICOM
+   * attributes (logic/dicom/annotator.ts), because ground truth that several experts contribute
+   * to has to say who contributed what.
+   */
+  provenance?: Provenance;
   contentLabel?: string;
   contentDescription?: string;
   /** For the SC Equipment-style identification on the object. */
@@ -383,6 +390,12 @@ export async function writeDicomSeg(options: WriteSegOptions): Promise<WrittenSe
     });
   }
   seg.bitPackPixelData();
+
+  // After the segments, so an explicit contentCreatorName option still wins, and before the write.
+  for (const [tag, value] of Object.entries(provenanceAttributes(options.provenance ?? {}))) {
+    if (tag === "ContentCreatorName" && options.contentCreatorName) continue;
+    dataset[tag] = value;
+  }
 
   // BitsAllocated is 1, so PixelData is OB - dcmjs guesses from the dictionary's "ox" otherwise.
   dataset._vrMap = { ...(dataset._vrMap ?? {}), PixelData: "OB" };

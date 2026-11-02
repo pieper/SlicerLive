@@ -30,6 +30,7 @@ import {
   SC_TRANSFER_SYNTAX_UID,
 } from "./format.ts";
 import { type CapturedFrame, framePixels, placeholderPixels, type ScPixels } from "./sc-pixels.ts";
+import { type Provenance, provenanceAttributes } from "../dicom/annotator.ts";
 import { type Coercion, coerceAll } from "./vr.ts";
 
 /** Composite context and lineage, from the images the scene was authored over. */
@@ -78,6 +79,8 @@ export interface WriteBundleOpts {
   maxBytes?: number;
   /** Where a reader can fetch blobs this bundle does not carry. */
   blobBase?: string;
+  /** Who made the scene and which cohort it belongs to; written as standard attributes. */
+  provenance?: Provenance;
 }
 
 export interface WrittenBundle {
@@ -317,6 +320,11 @@ export async function writeMrcomBundle(options: WriteBundleOpts): Promise<Writte
     referencedSeries.length,
   );
   dataset.DerivationCodeSequence = [codeItem(DERIVATION_CODE)];
+  // Standard attributes, never the private block: a de-identifier strips private blocks by
+  // default, and provenance that disappears when a dataset is shared is provenance for nobody.
+  for (const [tag, value] of Object.entries(provenanceAttributes(options.provenance ?? {}))) {
+    dataset[tag] = value;
+  }
   dataset.TimezoneOffsetFromUTC = stamp.offset;
 
   // Type 2C on General Image: required when the image has no Frame of Reference, which an MRCOM
