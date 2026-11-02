@@ -10,6 +10,7 @@ import type { MrsonNode } from "../../render/mrson.ts";
 import { inflateBytes, sha256Bytes, sha256Name, utf8Decode, utf8Encode } from "../bytes.ts";
 import { makeDicomSeries } from "../readers/synthetic-dicom.ts";
 import { MRCOM_CREATOR, MRCOM_GROUP, type MrcomManifest } from "./format.ts";
+import { readMrcomBundle } from "./read.ts";
 import { writeMrcomBundle } from "./write.ts";
 
 setDcmjs(dcmjs as never);
@@ -529,4 +530,60 @@ Deno.test("dates and times are local, with the UTC offset that makes them unambi
   const minutes = (offset[0] === "-" ? -1 : 1) *
     (Number(offset.slice(1, 3)) * 60 + Number(offset.slice(3)));
   assertEquals(minutes, -before.getTimezoneOffset(), "and it must be THIS machine's offset");
+});
+
+Deno.test("a surface travels as blobs in the private block, points, triangles and normals", async () => {
+  // The decision for now (docs/MRCOM-PLAN.md section 3.3): a mesh is carried as its own bytes
+  // rather than as a Surface Segmentation, because LongTrianglePointIndexList needs the OL value
+  // representation and the vendored dcmjs has not got it. Nothing here needs to change when it
+  // does - the descriptor shape is already reserved - so this pins the behaviour meanwhile.
+  const points = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1]);
+  const triangles = new Uint32Array([0, 1, 2, 1, 2, 3]);
+  const normals = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+  const raw = (a: ArrayBufferView) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  const hashes = {
+    points: await sha256Name(raw(points)),
+    triangles: await sha256Name(raw(triangles)),
+    normals: await sha256Name(raw(normals)),
+  };
+  const store = new Map([
+    [hashes.points, raw(points)],
+    [hashes.triangles, raw(triangles)],
+    [hashes.normals, raw(normals)],
+  ]);
+  const nodes: Record<string, MrsonNode> = {
+    mesh1: {
+      id: "mesh1",
+      type: "model",
+      name: "Surface",
+      points: hashes.points,
+      triangles: hashes.triangles,
+      normals: hashes.normals,
+      refs: {},
+    } as unknown as MrsonNode,
+  };
+
+  const written = await writeMrcomBundle({
+    nodes,
+    blobs: (hash) => Promise.resolve(store.get(hash) ?? null),
+    reference,
+  });
+  // A mesh has no DICOM origin, so hybrid must carry it rather than reference it.
+  assertEquals(written.embeddedBlobs, 3);
+  assertEquals(written.referencedHashes, []);
+  assertEquals(written.missingBlobs, []);
+
+  const back = await readMrcomBundle(written.bytes);
+  assertEquals(back.required, [], "nothing has to be fetched to open this scene");
+  for (const [field, hash] of Object.entries(hashes)) {
+    const bytes = back.blobs.get(hash);
+    assert(bytes, `${field} came back`);
+    assertEquals(await sha256Name(bytes!), hash, `${field} is byte-identical`);
+  }
+  // normals in particular: blobRefs did not walk them once, and a mesh exported without its
+  // normals is reachable in the scene and absent from the file.
+  assertEquals(
+    back.blobs.get(hashes.normals)!.byteLength,
+    normals.byteLength,
+  );
 });

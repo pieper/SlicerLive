@@ -118,18 +118,43 @@ export async function computeStats(live: LiveScene, segId: string): Promise<Segm
 interface PaintCache { labelmap: Uint8Array; dims: [number, number, number]; ijkToRAS: number[]; invIjk: number[]; spacing: Vec3; dirty: boolean; uploading: boolean; }
 const paintCaches = new Map<string, PaintCache>();
 
-async function paintCache(live: LiveScene, segId: string): Promise<PaintCache | null> {
+// Loads in flight, so concurrent strokes share ONE labelmap. A stroke arrives per pointermove and
+// the caller does not await it (live-views.ts: `void paintStroke(...)`), so without this the first
+// batches of a fast drag each build their own buffer, the last one to finish replaces the rest,
+// and the stamps written into the others are thrown away - a gap in the stroke.
+const paintCacheLoads = new Map<string, Promise<PaintCache | null>>();
+// Bumped by invalidatePaintCache, so a load that was already in flight when the labelmap changed
+// underneath does not install its now-stale bytes.
+let paintGeneration = 0;
+
+async function paintCache(live: LiveScene, segId: string, depth = 0): Promise<PaintCache | null> {
   const seg = live.nodes.get(segId); if (!seg?.zarr) return null;
   const existing = paintCaches.get(segId); if (existing) return existing;
-  const lab = await fetchZarrVolumeNative(live.blobBase(), seg.zarr as ZarrDesc);
-  const labelmap = lab.data instanceof Uint8Array ? lab.data : Uint8Array.from(lab.data as ArrayLike<number>);
-  const ijk = seg.ijkToRAS as number[];
-  const c: PaintCache = { labelmap, dims: seg.dims as [number, number, number], ijkToRAS: ijk, invIjk: invertRowMajor(ijk), spacing: spacingFromIjkToRAS(ijk), dirty: false, uploading: false };
-  paintCaches.set(segId, c);
-  return c;
+  const inFlight = paintCacheLoads.get(segId); if (inFlight) return await inFlight;
+
+  const generation = paintGeneration;
+  const load = (async (): Promise<PaintCache | null> => {
+    const lab = await fetchZarrVolumeNative(live.blobBase(), seg.zarr as ZarrDesc);
+    if (generation !== paintGeneration) return null;   // invalidated while loading: these bytes are stale
+    const labelmap = lab.data instanceof Uint8Array ? lab.data : Uint8Array.from(lab.data as ArrayLike<number>);
+    const ijk = seg.ijkToRAS as number[];
+    const c: PaintCache = { labelmap, dims: seg.dims as [number, number, number], ijkToRAS: ijk, invIjk: invertRowMajor(ijk), spacing: spacingFromIjkToRAS(ijk), dirty: false, uploading: false };
+    paintCaches.set(segId, c);
+    return c;
+  })();
+  paintCacheLoads.set(segId, load);
+  let loaded: PaintCache | null;
+  try { loaded = await load; } finally { paintCacheLoads.delete(segId); }
+  // Stale rather than absent: load again instead of dropping the stroke the caller is mid-way through.
+  if (!loaded && depth < 3 && live.nodes.get(segId)?.zarr) return await paintCache(live, segId, depth + 1);
+  return loaded;
 }
 /** Drop the resident labelmap (call when the segmentation changes underneath, e.g. after a discrete effect). */
-export function invalidatePaintCache(segId?: string) { if (segId) paintCaches.delete(segId); else paintCaches.clear(); }
+export function invalidatePaintCache(segId?: string) {
+  paintGeneration++;
+  if (segId) { paintCaches.delete(segId); paintCacheLoads.delete(segId); }
+  else { paintCaches.clear(); paintCacheLoads.clear(); }
+}
 
 export interface PaintParams { segment: number; radiusMm: number; mode: "add" | "remove"; sphere?: boolean; normal?: Vec3; }
 

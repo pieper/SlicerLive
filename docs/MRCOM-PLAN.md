@@ -689,7 +689,19 @@ beside this repo, or `SLICERLIVE_GALLERY` points at them; it skips rather than f
    all in that case? §3.6 removes the question eventually; it stands until then.
 3. ~~**The `OL` PR.**~~ Raised; the branch exists but is not merged, which now blocks 14b — §9.3.
 
-### 9.3 Surface Segmentation needs the `OL` value representation (blocked)
+### 9.3 Surface Segmentation needs the `OL` value representation — DEFERRED, meshes embed
+
+**Decided 2026-11-02 (Ron/Steve): surfaces are not critical; carry the mesh bytes in the private
+block for now and fix dcmjs later.** That is what the writer already does — `points`, `triangles`
+and `normals` are ordinary content-addressed blobs, they have no DICOM origin so `auto` embeds
+them, and they round-trip byte-identically (pinned by a test in `write.ts`'s suite). Nothing has
+to change when `OL` lands: the `dicom-surface` descriptor shape is already reserved, so a surface
+becomes referenceable without touching the format.
+
+The blocker below stands for *conformant Surface Segmentation objects*, which is now a later
+milestone rather than part of M1.
+
+
 
 A conformant Surface Segmentation carries its triangles in `LongTrianglePointIndexList
 (0066,0041)`, which the current standard defines as `OL`/`1`. The vendored dcmjs cannot write it:
@@ -714,7 +726,11 @@ bucket lookup it needs is `logic/idc/sql.ts`, which is another session's uncommi
 Once that is committed the source is one file plus one `registerInstanceSource` call, and task 19
 (the `SL_NET`-gated real-study round trip) follows from it.
 
-### 9.5 Does `write.ts` still need to return a set of instances?
+### 9.5 Task 14c — CLOSED
+
+**Decided 2026-11-02 (Ron/Steve): avoid the duplication; `save-scene.ts` is the derived-series
+writer.** `write.ts` stays the thing that writes one Secondary Capture, which is what its name
+says. The reasoning, kept because it is the kind of thing that gets re-proposed:
 
 §4's table said the writer should produce a derived series rather than one Secondary Capture.
 `logic/mrcom/save-scene.ts` now does exactly that from the outside — one SEG series, one OT series,
