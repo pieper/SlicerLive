@@ -8,7 +8,7 @@ import type { LiveScene } from "../render/livescene.ts";
 import type { MrsonNode } from "../render/mrson.ts";
 import type { ZarrDesc } from "../render/zarr.ts";
 import { fetchZarrVolumeNative } from "../render/zarr.ts";
-import { LocalBlobStore, volumeToZarr } from "./ingest.ts";
+import { chunksForBox, LocalBlobStore, volumeToZarr } from "./ingest.ts";
 import { applyAutoThreshold, applyIslands, applyLogical, applyMargin, applySmoothing, applyThreshold, segmentStatistics, type LogicalOp, type OverwriteMode, type SegmentStats } from "./segment-effects.ts";
 import type { ThresholdMethod } from "../algorithms/kernels/auto-threshold.ts";
 import { applyRowMajor, type Vec3 } from "../render/mat4.ts";
@@ -115,7 +115,16 @@ export async function computeStats(live: LiveScene, segId: string): Promise<Segm
 }
 // ── native paint/erase (W5): a resident CPU labelmap painted in-place during a stroke, re-uploaded on a
 //    throttle. Fast sphere/disk rasterization in voxel space; the display re-bakes when #/zarr is patched.
-interface PaintCache { labelmap: Uint8Array; dims: [number, number, number]; ijkToRAS: number[]; invIjk: number[]; spacing: Vec3; dirty: boolean; uploading: boolean; }
+interface PaintCache {
+  labelmap: Uint8Array; dims: [number, number, number]; ijkToRAS: number[]; invIjk: number[]; spacing: Vec3;
+  dirty: boolean; uploading: boolean;
+  /** The last descriptor written, so a commit can keep the hashes of chunks it did not touch. */
+  desc: ZarrDesc | null;
+  /** Chunk keys the brush has reached since the last commit. */
+  touched: Set<string>;
+  /** Non-zero voxels, kept up to date by the brush: counting 100M of them per stroke is a stall. */
+  voxels: number;
+}
 const paintCaches = new Map<string, PaintCache>();
 
 // Loads in flight, so concurrent strokes share ONE labelmap. A stroke arrives per pointermove and
@@ -138,7 +147,11 @@ async function paintCache(live: LiveScene, segId: string, depth = 0): Promise<Pa
     if (generation !== paintGeneration) return null;   // invalidated while loading: these bytes are stale
     const labelmap = lab.data instanceof Uint8Array ? lab.data : Uint8Array.from(lab.data as ArrayLike<number>);
     const ijk = seg.ijkToRAS as number[];
-    const c: PaintCache = { labelmap, dims: seg.dims as [number, number, number], ijkToRAS: ijk, invIjk: invertRowMajor(ijk), spacing: spacingFromIjkToRAS(ijk), dirty: false, uploading: false };
+    // Counted once here, then maintained by the brush. The alternative - rescanning on every
+    // commit - is the same O(n) walk after every stroke instead of once per load.
+    let voxels = 0;
+    for (let i = 0; i < labelmap.length; i++) if (labelmap[i]) voxels++;
+    const c: PaintCache = { labelmap, dims: seg.dims as [number, number, number], ijkToRAS: ijk, invIjk: invertRowMajor(ijk), spacing: spacingFromIjkToRAS(ijk), dirty: false, uploading: false, desc: seg.zarr as ZarrDesc, touched: new Set<string>(), voxels };
     paintCaches.set(segId, c);
     return c;
   })();
@@ -176,9 +189,14 @@ export async function paintStroke(live: LiveScene, segId: string, points: Vec3[]
   if (n) for (let a = 0; a < 3; a++) halfThick = Math.max(halfThick, Math.abs(m[a] * n[0] + m[4 + a] * n[1] + m[8 + a] * n[2]));
   halfThick *= 0.5;
 
+  let loI = Infinity, loJ = Infinity, loK = Infinity, hiI = -Infinity, hiJ = -Infinity, hiK = -Infinity;
   const stamp = (p: Vec3) => {
     const ijk = applyRowMajor(c.invIjk, p);
     const ci = Math.round(ijk[0]), cj = Math.round(ijk[1]), ck = Math.round(ijk[2]);
+    // the brush's extent, so the commit re-encodes only the chunks it could have reached
+    if (ci - ri < loI) loI = ci - ri; if (ci + ri > hiI) hiI = ci + ri;
+    if (cj - rj < loJ) loJ = cj - rj; if (cj + rj > hiJ) hiJ = cj + rj;
+    if (ck - rk < loK) loK = ck - rk; if (ck + rk > hiK) hiK = ck + rk;
     for (let dk = -rk; dk <= rk; dk++) for (let dj = -rj; dj <= rj; dj++) for (let di = -ri; di <= ri; di++) {
       const i = ci + di, j = cj + dj, k = ck + dk;
       if (i < 0 || i >= nx || j < 0 || j >= ny || k < 0 || k >= nz) continue;
@@ -187,7 +205,11 @@ export async function paintStroke(live: LiveScene, segId: string, points: Vec3[]
       const rz = m[8] * di + m[9] * dj + m[10] * dk;
       if (rx * rx + ry * ry + rz * rz > r2) continue;                                        // sphere/disk radius (RAS mm)
       if (!params.sphere && n && Math.abs(rx * n[0] + ry * n[1] + rz * n[2]) > halfThick) continue;   // one-voxel-thick, in the slice plane
-      c.labelmap[k * nx * ny + j * nx + i] = val;
+      const at = k * nx * ny + j * nx + i;
+      const was = c.labelmap[at];
+      if (was === val) continue;
+      if (was === 0) c.voxels++; else if (val === 0) c.voxels--;
+      c.labelmap[at] = val;
     }
   };
 
@@ -202,6 +224,9 @@ export async function paintStroke(live: LiveScene, segId: string, points: Vec3[]
     } else stamp(p);
     prev = p;
   }
+  if (hiI >= loI) {
+    for (const key of chunksForBox(c.dims, [loI, loJ, loK], [hiI, hiJ, hiK])) c.touched.add(key);
+  }
   c.dirty = true;
 }
 
@@ -210,10 +235,17 @@ export async function commitPaint(live: LiveScene, store: LocalBlobStore, segId:
   const c = paintCaches.get(segId); if (!c || !c.dirty || c.uploading) return 0;
   c.uploading = true; c.dirty = false;
   try {
-    const { desc, blobs } = await volumeToZarr(c.labelmap, c.dims, "|u1");
+    // Only the chunks the brush reached; the rest keep the hashes they already have, and their
+    // blobs are already in the store. A full re-encode here is what made every stroke end in a
+    // stall (311 ms on a 512x512x400 labelmap).
+    const incremental = c.desc && c.touched.size > 0
+      ? { keys: [...c.touched], previous: c.desc }
+      : undefined;
+    const { desc, blobs } = await volumeToZarr(c.labelmap, c.dims, "|u1", incremental);
+    c.touched.clear();
+    c.desc = desc;
     store.add(blobs);
     live.write({ op: "patch", id: segId, path: "#/zarr", value: desc });
-    let v = 0; for (let i = 0; i < c.labelmap.length; i++) if (c.labelmap[i]) v++;
-    return v;
+    return c.voxels;
   } finally { c.uploading = false; }
 }

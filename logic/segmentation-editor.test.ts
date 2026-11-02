@@ -116,3 +116,59 @@ Deno.test("paint: invalidating mid-load does not install stale voxels", async ()
   await paintStroke(live, after.segId, FIRST, BRUSH);
   assert(await commitPaint(live, store, after.segId) > 0, "the cache still works afterwards");
 });
+
+Deno.test("paint: a commit re-encodes only the chunks the brush reached", async () => {
+  // A full re-encode after every stroke is a stall the annotator feels: 311 ms on a 512x512x400
+  // labelmap, for a few hundred voxels. The chunks the brush did not reach keep the hashes they
+  // already have.
+  const { live, store, imageId } = await scene();
+  const { segId } = await createSegmentation(live, store, imageId);
+
+  await paintStroke(live, segId, FIRST, BRUSH);
+  await commitPaint(live, store, segId);
+  const first = { ...(live.nodes.get(segId)!.zarr as { chunkHashes: Record<string, string> }).chunkHashes };
+
+  // a stroke far away, in a different chunk of the 32x32x4 volume
+  await paintStroke(live, segId, [[4, 28, 3], [10, 28, 3]] as unknown as Vec3[], BRUSH);
+  await commitPaint(live, store, segId);
+  const second = (live.nodes.get(segId)!.zarr as { chunkHashes: Record<string, string> }).chunkHashes;
+
+  assertEquals(Object.keys(second).sort(), Object.keys(first).sort(), "the grid is unchanged");
+  const changed = Object.keys(second).filter((k) => second[k] !== first[k]);
+  assert(changed.length >= 1, "the chunk that was painted has a new hash");
+  assert(
+    changed.length < Object.keys(second).length || Object.keys(second).length === 1,
+    `only the touched chunks change (${changed.length} of ${Object.keys(second).length})`,
+  );
+});
+
+Deno.test("paint: the voxel count is maintained, not rescanned", async () => {
+  // commitPaint used to walk the whole labelmap to return a count - the same O(n) cost as the
+  // encode it had just avoided. The count has to stay exactly right for that to be worth doing.
+  const { live, store, imageId } = await scene();
+  const { segId } = await createSegmentation(live, store, imageId);
+
+  await paintStroke(live, segId, FIRST, BRUSH);
+  const painted = await commitPaint(live, store, segId);
+
+  const { fetchZarrVolumeNative } = await import("../render/zarr.ts");
+  const read = async () => {
+    const lab = await fetchZarrVolumeNative(live.blobBase(), live.nodes.get(segId)!.zarr as never);
+    let n = 0;
+    for (const v of lab.data as unknown as Uint8Array) if (v) n++;
+    return n;
+  };
+  assertEquals(painted, await read(), "what it reported is what is in the labelmap");
+
+  // erasing part of it has to bring the count back down
+  await paintStroke(live, segId, FIRST, { ...BRUSH, mode: "remove" });
+  const erased = await commitPaint(live, store, segId);
+  assertEquals(erased, await read());
+  assertEquals(erased, 0, "erasing the stroke that was painted leaves nothing");
+
+  // and painting the same place twice must not double-count
+  await paintStroke(live, segId, SECOND, BRUSH);
+  const once = await commitPaint(live, store, segId);
+  await paintStroke(live, segId, SECOND, BRUSH);
+  assertEquals(await commitPaint(live, store, segId), once, "re-painting the same voxels adds none");
+});
