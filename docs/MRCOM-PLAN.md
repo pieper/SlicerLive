@@ -395,19 +395,28 @@ Nothing to do in MRCOM or dcmjs; the shift disappears when Slicer picks up a DCM
 
 ### Next
 
-- **14** reference resolution: `logic/mrcom/{resolve,resolvers}.ts`, `logic/mrcom/sources/*`, and
-  extracting the IDC study→series lookup out of `render/demos/bir-browser.ts` into
-  `logic/idc/index-api.ts`
-- ~~**14a** `logic/dicom/segmentation.ts` — write a SEG~~ **done**; reading one back (so a bundle can
-  *reference* its SEG instead of embedding the labelmap) is still M6
-- **14b** `logic/dicom/surface-segmentation.ts` — write and read a Surface Segmentation
-- **14c** rework `write.ts`/`read.ts` to return a **set** of instances rather than one, now that
-  `save-scene.ts` has shown the shape from the outside
-- ~~**16–17** `render/capture.ts` and the UI panel~~ **done** (§4a)
-- **18–20** the real IDC round trip, external validation with pydicom and `dcmdump` (the `dcmdump`
-  pass is done by hand; `tools/mrcom_check.py` is not written), and the unmodified-Slicer import —
-  ~~done~~ for the synthetic case, still to do against a real study
-- **21** CI and harness docs
+- ~~**14** reference resolution~~ **done.** `logic/mrcom/{voxels,resolvers,resolve}.ts` and
+  `logic/mrcom/sources/{local-study,wado-rs,s3,mcp}.ts`. A bundle's referenced images are fetched,
+  re-reconstructed, verified against the recorded `voxelDigest`, re-chunked with honest hashes and
+  patched into the scene before it reaches the renderer. Proven end to end in the browser test:
+  save a reference-mode bundle, reopen it, resolve all its sources out of the ctk database.
+- **14a** `logic/idc/index-api.ts` — **superseded**: `logic/idc/sql.ts` is the extraction, written
+  by another session. The `idc` instance source is the one of the five not yet shipped, and is a
+  single file once that lands (§9.4).
+- **14b** `logic/dicom/surface-segmentation.ts` — **blocked**, see §9.3.
+- **14c** rework `write.ts` to return a set of instances — **probably unnecessary now**, see §9.5.
+- ~~**16–17** `render/capture.ts` and the UI panel~~ **done**.
+- ~~**18** browser round trip~~ **done** — and it now covers reference resolution, not just a save.
+- **19** the real IDC round trip, `SL_NET`-gated — waits on the `idc` source.
+- ~~**20** external validation~~ **done**: `tools/mrcom_check.py` re-checks a bundle with pydicom,
+  including recomputing `voxelDigest` in Python so the two languages cannot drift. It reports the
+  pre-fix defects on an old bundle and exits 0 on a current one. The `dcmdump` recipe and the
+  unmodified-Slicer import are done for the synthetic case (§4a).
+- ~~**21** CI~~ **done** — the MRCOM and dicomdb entry points are in the workflow's `deno check`
+  list. `resolve.ts` is excluded for the same reason the GPU modules are: it reaches
+  `volumeToZarr` and the DICOM reader, which pull `render/bake.ts` and `render/nrrd.ts` into the
+  type graph. Its tests run in the unit tier.
+- **M2** the Slicer plugin, growing out of `tools/mrcom_check.py`.
 
 ---
 
@@ -678,8 +687,41 @@ beside this repo, or `SLICERLIVE_GALLERY` points at them; it skips rather than f
 2. **Minted frames of reference.** §3.5 case 3: a surface from a non-DICOM volume needs a
    `FrameOfReferenceUID` that nothing else shares. Mint and record, or refuse to write a surface at
    all in that case? §3.6 removes the question eventually; it stands until then.
-3. **The `OL` PR.** §5. Raise it now so it is in review by the time 14b needs it, or split large
-   meshes in the meantime and raise it later?
+3. ~~**The `OL` PR.**~~ Raised; the branch exists but is not merged, which now blocks 14b — §9.3.
+
+### 9.3 Surface Segmentation needs the `OL` value representation (blocked)
+
+A conformant Surface Segmentation carries its triangles in `LongTrianglePointIndexList
+(0066,0041)`, which the current standard defines as `OL`/`1`. The vendored dcmjs cannot write it:
+`createByTypeString("OL")` falls back to `UN`, and its dictionary still has the pre-CP `UL`/`3-3n`
+definition. The fix exists — the `other-long-vr` branch in the dcmjs checkout, commit `73dcedf`,
+which is PR #632 — but it is **not merged into `mrcom-integration`**, so the vendored build at
+`b02ee51` predates it.
+
+Writing the indices as `UL` instead would match dcmjs's own dictionary and the pre-CP standard, and
+would be wrong against the current one. So this waits on a decision, because
+`render/vendor/dcmjs/README.md` says to treat that branch as read-only input and raise a needed
+change rather than commit one:
+
+> **merge `other-long-vr` into `mrcom-integration` and rebuild the vendored artifacts?**
+
+Nothing else in MRCOM is blocked by it.
+
+### 9.4 The `idc` instance source
+
+The registry ships four of the five sources §3.8a names. `idc` is missing because the UID →
+bucket lookup it needs is `logic/idc/sql.ts`, which is another session's uncommitted work.
+Once that is committed the source is one file plus one `registerInstanceSource` call, and task 19
+(the `SL_NET`-gated real-study round trip) follows from it.
+
+### 9.5 Does `write.ts` still need to return a set of instances?
+
+§4's table said the writer should produce a derived series rather than one Secondary Capture.
+`logic/mrcom/save-scene.ts` now does exactly that from the outside — one SEG series, one OT series,
+a report naming every instance — and it is the path the demo and the browser test use. Reworking
+`write.ts` to do it too would be a second implementation of the same orchestration. The proposal is
+to **close 14c as satisfied by `save-scene.ts`** and keep `write.ts` as the thing that writes one
+Secondary Capture, which is what its name says.
 
 ## 10. Open risks
 

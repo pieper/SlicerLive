@@ -77,6 +77,11 @@ synthesise — so it builds one and serves it:
   it is the only route for a browser with no directory picker. It also runs standalone —
   `deno run -A harness/dicomdb-server.ts /tmp/demo-db --write`.
 
+It now covers reference resolution too: the saved bundle carries no image voxels, so reopening it
+has to fetch the instances back out of the database, re-reconstruct them and verify each recorded
+`voxelDigest` before the scene reaches the renderer. The assertion is on what the resolver reported
+("3/3 source(s) resolved"), so a silently unresolved reference fails.
+
 The test deliberately re-checks the page's output **outside** the page: the saved SEG is parsed in
 Deno with raw dcmjs and its on-bits counted against the voxels the segment editor reported, and the
 bundle's private block is found by creator. A browser test that only asserts on the page's own
