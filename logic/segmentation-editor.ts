@@ -12,6 +12,8 @@ import { chunksForBox, LocalBlobStore, volumeToZarr } from "./ingest.ts";
 import { applyAutoThreshold, applyIslands, applyLogical, applyMargin, applySmoothing, applyThreshold, segmentStatistics, type LogicalOp, type OverwriteMode, type SegmentStats } from "./segment-effects.ts";
 import type { ThresholdMethod } from "../algorithms/kernels/auto-threshold.ts";
 import { applyRowMajor, type Vec3 } from "../render/mat4.ts";
+import { emitPaint } from "./paint-bus.ts";
+import { telemetry } from "./telemetry.ts";
 import { smoothStroke } from "./stroke-path.ts";
 import { invertRowMajor } from "./transforms.ts";
 
@@ -118,7 +120,9 @@ export async function computeStats(live: LiveScene, segId: string): Promise<Segm
 //    throttle. Fast sphere/disk rasterization in voxel space; the display re-bakes when #/zarr is patched.
 interface PaintCache {
   labelmap: Uint8Array; dims: [number, number, number]; ijkToRAS: number[]; invIjk: number[]; spacing: Vec3;
-  dirty: boolean; uploading: boolean;
+  dirty: boolean;
+  /** The commit currently encoding, so the next one QUEUES behind it instead of being dropped. */
+  commit?: Promise<number>;
   /** The last descriptor written, so a commit can keep the hashes of chunks it did not touch. */
   desc: ZarrDesc | null;
   /** Chunk keys the brush has reached since the last commit. */
@@ -152,7 +156,7 @@ async function paintCache(live: LiveScene, segId: string, depth = 0): Promise<Pa
     // commit - is the same O(n) walk after every stroke instead of once per load.
     let voxels = 0;
     for (let i = 0; i < labelmap.length; i++) if (labelmap[i]) voxels++;
-    const c: PaintCache = { labelmap, dims: seg.dims as [number, number, number], ijkToRAS: ijk, invIjk: invertRowMajor(ijk), spacing: spacingFromIjkToRAS(ijk), dirty: false, uploading: false, desc: seg.zarr as ZarrDesc, touched: new Set<string>(), voxels };
+    const c: PaintCache = { labelmap, dims: seg.dims as [number, number, number], ijkToRAS: ijk, invIjk: invertRowMajor(ijk), spacing: spacingFromIjkToRAS(ijk), dirty: false, desc: seg.zarr as ZarrDesc, touched: new Set<string>(), voxels };
     paintCaches.set(segId, c);
     return c;
   })();
@@ -166,6 +170,7 @@ async function paintCache(live: LiveScene, segId: string, depth = 0): Promise<Pa
 /** Drop the resident labelmap (call when the segmentation changes underneath, e.g. after a discrete effect). */
 export function invalidatePaintCache(segId?: string) {
   paintGeneration++;
+  emitPaint({ kind: "reset", segId });
   if (segId) { paintCaches.delete(segId); paintCacheLoads.delete(segId); }
   else { paintCaches.clear(); paintCacheLoads.clear(); }
 }
@@ -176,7 +181,12 @@ export interface PaintParams { segment: number; radiusMm: number; mode: "add" | 
  *  connected by interpolation (step <= half the radius) so a fast drag leaves a CONTINUOUS stroke, not gaps.
  *  Marks the cache dirty. */
 export async function paintStroke(live: LiveScene, segId: string, points: Vec3[], params: PaintParams): Promise<void> {
-  const c = await paintCache(live, segId); if (!c) return;
+  // The resident labelmap is looked up SYNCHRONOUSLY first. `paintCache` is async, and awaiting it
+  // yields a microtask even on a hit - which would put the display's region event (below) in a
+  // later task than the pointer event that caused it. Once the brush is warm, which is every stroke
+  // after the first, the stamping and the upload happen in the pointermove's own task.
+  const c = paintCaches.get(segId) ?? await paintCache(live, segId);
+  if (!c) return;
   const [nx, ny, nz] = c.dims;
   const [sx, sy, sz] = c.spacing;
   const r = params.radiusMm, r2 = r * r;
@@ -214,33 +224,76 @@ export async function paintStroke(live: LiveScene, segId: string, points: Vec3[]
     }
   };
 
+  const t = telemetry();
+  const strokeDone = t.start("paint.stroke");
+  const before = c.voxels;
   const stepMm = Math.max(0.5, Math.min(r, sx, sy, sz) * 0.5 || r * 0.5);   // dense enough to overlap adjacent stamps
   // The pointer's samples are treated as points ON the curve the hand drew, not as the curve
   // itself: joining them with chords turns a fast arc into a zigzag, and a fast arc is exactly
   // when frames get dropped. logic/stroke-path.ts does the resampling and keeps real corners.
-  for (const p of smoothStroke(points, { stepMm })) stamp(p);
+  const path = smoothStroke(points, { stepMm });
+  for (const p of path) stamp(p);
+  // Enough to reconstruct what the hand did and what it cost: how many samples arrived against how
+  // many the smoother needed (the dropped-frame rate), the brush in use, and the net voxel change -
+  // `erased` is how much of this stroke took paint away, which is the correction signal.
+  const delta = c.voxels - before;
+  t.add("paint.voxels.net", delta);
+  t.add("paint.samples", points.length);
+  if (params.mode === "remove") t.add("paint.erased", -delta);
+  strokeDone({ samples: points.length, stamps: path.length, mode: params.mode, radiusMm: r, sphere: !!params.sphere, delta });
   if (hiI >= loI) {
     for (const key of chunksForBox(c.dims, [loI, loJ, loK], [hiI, hiJ, hiK])) c.touched.add(key);
+    // The display first, before any bookkeeping: this hands the changed box straight to the
+    // renderer, which uploads and re-bakes just that box. Emitted synchronously, so with a warm
+    // brush the voxels are on their way to the GPU in the pointer event's own task - well before
+    // anything is deflated, hashed or stored.
+    emitPaint({ kind: "region", segId, labelmap: c.labelmap, dims: c.dims, lo: [loI, loJ, loK], hi: [hiI, hiJ, hiK], voxels: c.voxels });
   }
   c.dirty = true;
 }
 
-/** Upload the resident labelmap and patch the segmentation (call on a throttle + at stroke end). */
-export async function commitPaint(live: LiveScene, store: LocalBlobStore, segId: string): Promise<number> {
-  const c = paintCaches.get(segId); if (!c || !c.dirty || c.uploading) return 0;
-  c.uploading = true; c.dirty = false;
-  try {
-    // Only the chunks the brush reached; the rest keep the hashes they already have, and their
-    // blobs are already in the store. A full re-encode here is what made every stroke end in a
-    // stall (311 ms on a 512x512x400 labelmap).
-    const incremental = c.desc && c.touched.size > 0
-      ? { keys: [...c.touched], previous: c.desc }
-      : undefined;
-    const { desc, blobs } = await volumeToZarr(c.labelmap, c.dims, "|u1", incremental);
-    c.touched.clear();
-    c.desc = desc;
-    store.add(blobs);
-    live.write({ op: "patch", id: segId, path: "#/zarr", value: desc });
-    return c.voxels;
-  } finally { c.uploading = false; }
+/** Upload the resident labelmap and patch the segmentation (call on a throttle + at stroke end).
+ *
+ *  Commits for one segmentation are SERIALIZED but never dropped. They used to return early while
+ *  another was encoding, which quietly lost the end of a stroke: the throttle fired mid-drag, the
+ *  pointer came up while that encode was still running, and the stroke-end commit - the one meant
+ *  to store everything - returned 0, and nothing ever re-ran it. Half the stroke was on screen and
+ *  in the resident labelmap, and absent from storage. A request made while one is in flight now
+ *  waits for it and re-checks, so the last word always reaches storage; several waiting at once
+ *  collapse into one encode, because the first to run clears `dirty` and the rest find nothing. */
+export function commitPaint(live: LiveScene, store: LocalBlobStore, segId: string): Promise<number> {
+  const c = paintCaches.get(segId);
+  if (!c) return Promise.resolve(0);
+  if (!c.commit) return c.dirty ? (c.commit = encodeAndPatch(live, store, c, segId)) : Promise.resolve(0);
+  const after = () => (c.dirty ? encodeAndPatch(live, store, c, segId) : Promise.resolve(c.voxels));
+  const next = c.commit.then(after, after);
+  c.commit = next.catch(() => 0);
+  return next;
+}
+
+async function encodeAndPatch(live: LiveScene, store: LocalBlobStore, c: PaintCache, segId: string): Promise<number> {
+  c.dirty = false;
+  const t = telemetry();
+  const commitDone = t.start("paint.commit");
+  // Only the chunks the brush reached; the rest keep the hashes they already have, and their
+  // blobs are already in the store. A full re-encode here is what made every stroke end in a
+  // stall (311 ms on a 512x512x400 labelmap).
+  const keys = [...c.touched];
+  const incremental = c.desc && keys.length > 0 ? { keys, previous: c.desc } : undefined;
+  const { desc, blobs } = await volumeToZarr(c.labelmap, c.dims, "|u1", incremental);
+  // Only the chunks THIS commit encoded are cleared. The brush keeps painting during the encode
+  // above, and clearing the whole set dropped whatever it touched in that window: those chunks
+  // kept their old hashes, so the voxels were on screen and in memory but never stored.
+  for (const key of keys) c.touched.delete(key);
+  c.desc = desc;
+  store.add(blobs);
+  // Announced BEFORE the patch, so a display that followed the stroke recognizes this descriptor
+  // as its own work and does not re-read the volume it just drew.
+  emitPaint({ kind: "commit", segId, zarr: desc });
+  live.write({ op: "patch", id: segId, path: "#/zarr", value: desc });
+  let bytes = 0;
+  for (const b of blobs.values()) bytes += b.byteLength;
+  t.add("paint.commit.bytes", bytes);
+  commitDone({ chunks: keys.length, bytes, voxels: c.voxels, incremental: !!incremental });
+  return c.voxels;
 }

@@ -28,6 +28,7 @@ import { CameraInteractor } from "../vtk-interactor.ts";
 import { attachSliceControls, type SliceControls } from "../demos/slice-control.ts";
 import { attachDoubleClick } from "../demos/view-grid.ts";
 import { mountSliceController, type SliceController } from "../demos/slice-controller.ts";
+import { STROKE_OVERLAP } from "../../logic/stroke-path.ts";
 import "./view-cmds.ts";   // registers setCursor / setSliceFrame / viewContextMenu client handlers
 import {
   CameraDisplayableManager, type CameraState, LayoutDisplayableManager, LiveScene, MarkupsDisplayableManager,
@@ -37,6 +38,9 @@ import {
 export interface ViewCellRect { id: string; kind: string; name: string; view: { x: number; y: number; w: number; h: number } }
 export interface LiveViews { live: LiveScene; sync: LiveSync; resize(): void; setCells(cells: ViewCellRect[]): void; camera(): { position: Vec3; focalPoint: Vec3; viewUp: Vec3; viewAngle: number }; cells(): string[]; fitVolume(rasLo: Vec3, rasHi: Vec3, ijkToRAS: number[]): void }
 
+const PEER_STROKE_MS = 60;            // rate limit for strokes sent to a peer app (the native path has none)
+const PAINT_COMMIT_IDLE_MS = 120;     // store the labelmap this long after the hand stops
+const PAINT_COMMIT_MAX_MS = 1500;     // ... and at least this often while it keeps moving
 const SLAB_MM = 1.5;                  // overlay items within this distance of the plane are "in plane"
 const CELL_COLORS: Record<string, string> = { Red: "#f05a5a", Yellow: "#f0d24a", Green: "#5ad07a" };
 
@@ -494,10 +498,11 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     const abs = parseFloat(P.BrushAbsoluteDiameter ?? "");
     return Number.isFinite(abs) && abs > 0 ? abs : 5;
   };
-  let brushStroke: { cell: SliceCell; points: Vec3[]; seq: number; lastSent: number; lastPt: Vec3 } | null = null;
+  let brushStroke: { cell: SliceCell; points: Vec3[]; seq: number; lastSent: number; lastPt: Vec3; sentAt: number } | null = null;
   let strokeSeq = 0;
   let brushCursor: { cell: SliceCell; ras: Vec3 } | null = null;
   let paintCommitTimer: number | undefined;
+  let paintCommittedAt = 0;
   const localSegForEditor = (): { segId: string; segment: number } | null => {
     const se = stateNode("segmentEditor"); if (!se) return null;
     const segId = ((se.refs as Record<string, string[]> | undefined)?.segmentation ?? [])[0];
@@ -523,10 +528,32 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     const local = localSegForEditor();
     if (local && cfg.onNativePaint) {                                 // standalone: paint the resident labelmap
       cfg.onNativePaint(local.segId, local.segment, send, brushEffect() ?? "add", brushDiameterMm() / 2, P.BrushSphere === "1", normal);
-      clearTimeout(paintCommitTimer);
-      if (final) cfg.onNativePaintCommit?.(local.segId);
-      else paintCommitTimer = setTimeout(() => cfg.onNativePaintCommit?.(local.segId), 120) as unknown as number;
+      // Storage is debounced so it stays out of the way of the hand - but a debounce that re-arms on
+      // every move never fires while the hand keeps moving, and a long sweep would have nothing
+      // stored to undo to or to send a peer. PAINT_COMMIT_MAX_MS is the deadline: idle for a moment
+      // and it stores at once, keep going and it stores anyway, at most that far behind.
+      const now = performance.now();
+      if (final) {
+        clearTimeout(paintCommitTimer); paintCommitTimer = undefined;
+        paintCommittedAt = now;
+        cfg.onNativePaintCommit?.(local.segId);
+      } else if (now - paintCommittedAt > PAINT_COMMIT_MAX_MS) {
+        clearTimeout(paintCommitTimer); paintCommitTimer = undefined;
+        paintCommittedAt = now;
+        cfg.onNativePaintCommit?.(local.segId);
+      } else {
+        clearTimeout(paintCommitTimer);
+        paintCommitTimer = setTimeout(() => {
+          paintCommitTimer = undefined; paintCommittedAt = performance.now();
+          cfg.onNativePaintCommit?.(local.segId);
+        }, PAINT_COMMIT_IDLE_MS) as unknown as number;
+      }
     } else {
+      // The peer path is a message per send, so it keeps a rate limit: the cost there is the wire,
+      // not the paint, and the app on the other end batches points of its own accord.
+      const now = performance.now();
+      if (!final && now - brushStroke.sentAt < PEER_STROKE_MS) return;
+      brushStroke.sentAt = now;
       live.write({ op: "cmd", id, cmd: "segPaint", args: { points: send, mode: brushEffect() ?? "add", diameterMm: brushDiameterMm(), sphere: P.BrushSphere === "1", normal, seq: ++strokeSeq, index: strokeSeq } });
       if (final) sync.flush();
     }
@@ -569,7 +596,7 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
         onZoom: () => branch(c),
         onLeftGrab: (u, v, w, h) => {
           if (brushEffect()) {                                          // Segment Editor Paint/Erase: stroke in this cell
-            brushStroke = { cell: c, points: [cellRas(c, u, v)], seq: 0, lastSent: 0, lastPt: cellRas(c, u, v) };
+            brushStroke = { cell: c, points: [cellRas(c, u, v)], seq: 0, lastSent: 0, lastPt: cellRas(c, u, v), sentAt: 0 };
             sendStroke();                                               // the initial dab paints immediately
             return true;
           }
@@ -587,9 +614,13 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
         },
         onLeftDrag: (u, v) => {
           if (brushStroke) {
+            // EVERY move is collected and acted on. This used to be gated to one send per 60 ms,
+            // from when a send meant re-encoding and re-uploading the labelmap; the brush now paints
+            // into memory and publishes the touched box (logic/paint-bus.ts), and the coalescing
+            // happens at the display, which is the only place that knows when it can show anything.
+            // The gate here only threw away where the hand had been.
             const ras = cellRas(c, u, v); brushStroke.points.push(ras); brushCursor = { cell: c, ras };
-            const now = performance.now();
-            if (now - (brushStroke as { t?: number }).t! > 60 || !(brushStroke as { t?: number }).t) { (brushStroke as { t?: number }).t = now; sendStroke(); }
+            sendStroke();
             sched.markOverlay(c.name); return;
           }
           if (!sliceDrag) return;

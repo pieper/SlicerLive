@@ -12,6 +12,8 @@ import { FiducialField, type Sphere } from "./fiducial-field.ts";
 import { CapsuleField, type Segment as LineSegment } from "./capsule-field.ts";
 import { RoiBoxField } from "./roi-box-field.ts";
 import { ColorizeBaker } from "./bake.ts";
+import { onPaint, type PaintEvent } from "../logic/paint-bus.ts";
+import { telemetry } from "../logic/telemetry.ts";
 import { fetchZarrVolume, getBlobFetch, type ZarrDesc, type ZarrVolume } from "./zarr.ts";
 import { IDENTITY4, rowMul, worldForNode } from "../logic/transforms.ts";
 import { lutFromTransferFunctions } from "./scene-volume.ts";
@@ -660,16 +662,114 @@ export class SegmentationDisplayableManager implements DisplayableManager {
   private dims?: Vec3;
   private ijkToRAS?: number[];
   private palKey = "";
+  private palette?: Float32Array;    // the palette the resident bakes were made with (region re-bakes reuse it)
   private added = false;             // is the 3D field currently in the view?
+  private scene?: LiveScene;
 
-  constructor(private dev: GPUDevice, private sigma = 1.5, private onBytes?: (n: number) => void) {}
+  // ── live paint (logic/paint-bus.ts) ───────────────────────────────────────────────────────────
+  // The brush hands over the box it touched; the label texture is updated there and then, and the
+  // BAKES are coalesced to one per displayed frame. Two queues, because the two bakes cost very
+  // different amounts: the 2D overlay is one compute pass over the touched box and runs every frame
+  // the user paints, while the smoothed 3D field is four passes over the whole volume and runs only
+  // when the GPU has caught up. The 3D queue is a flag, not a box: a full bake reads the current
+  // label texture, so whenever it does run it has consumed every stroke since the last one - which
+  // is exactly the "take everything that happened while I was busy" behaviour wanted, for free.
+  private pending2D: { lo: Vec3; hi: Vec3 } | null = null;
+  private dirty3D = false;
+  private baking3D = false;
+  private drainQueued = false;
+  private absorbed = 0;              // regions taken in since the last 3D bake, i.e. how far behind 3D is
+  private queuedAt = 0;              // when the oldest region in the current drain arrived
+  /** The zarr signature whose voxels the live path has already shown; a patch carrying it is a no-op. */
+  private liveSig = "";
+
+  constructor(private dev: GPUDevice, private sigma = 1.5, private onBytes?: (n: number) => void) {
+    onPaint((ev) => this.onPaintEvent(ev));
+  }
 
   private zarrSig = "";   // signature of the current labelmap; changes when the segmentation is EDITED
 
+  private onPaintEvent(ev: PaintEvent) {
+    if (ev.kind === "reset") { if (!ev.segId || ev.segId === this.segId) this.liveSig = ""; return; }
+    if (ev.segId !== this.segId) return;
+    if (ev.kind === "commit") { this.liveSig = JSON.stringify(ev.zarr); return; }
+    if (!this.baker || !this.dims) return;
+    if (ev.dims[0] !== this.dims[0] || ev.dims[1] !== this.dims[1] || ev.dims[2] !== this.dims[2]) return;
+    const t = telemetry();
+    const uploaded = t.start("seg.upload.region");
+    this.baker.updateRegion(ev.labelmap, ev.lo, ev.hi);   // the only per-stroke GPU traffic: the touched box
+    const box = [ev.hi[0] - ev.lo[0] + 1, ev.hi[1] - ev.lo[1] + 1, ev.hi[2] - ev.lo[2] + 1];
+    uploaded({ voxels: box[0] * box[1] * box[2] });
+    if (!this.pending2D) this.queuedAt = performance.now();
+    this.pending2D = this.pending2D
+      ? { lo: min3(this.pending2D.lo, ev.lo), hi: max3(this.pending2D.hi, ev.hi) }
+      : { lo: ev.lo, hi: ev.hi };
+    this.dirty3D = true;
+    this.absorbed++;
+    this.queueDrain();
+  }
+
+  private queueDrain() {
+    if (this.drainQueued) return;
+    this.drainQueued = true;
+    const run = () => { this.drainQueued = false; this.drain(); };
+    // One drain per displayed frame. Baking more often than that cannot show anything sooner.
+    const raf = (globalThis as { requestAnimationFrame?: (cb: () => void) => number }).requestAnimationFrame;
+    if (raf) raf(run); else setTimeout(run, 8);
+  }
+
+  private drain() {
+    if (!this.baker || !this.palette) return;
+    let drew = false;
+    const t = telemetry();
+    const box = this.pending2D;
+    if (box && this.overlayTex) {
+      this.pending2D = null;
+      // Time from the stroke arriving to the bake for it being submitted - the delay the display
+      // adds on top of the brush, measured on the 2D path because that is the one being watched.
+      // It is CPU-side: the compute itself completes asynchronously, so this says the paint made the
+      // frame, not when the pixels lit up. `seg.3d.bake`'s `absorbed` is the honest GPU backpressure
+      // signal, since that gate waits on onSubmittedWorkDone.
+      t.since("seg.2d.latency", this.queuedAt);
+      const baked = t.start("seg.2d.bake");
+      this.baker.bakeInto(this.overlayTex, this.palette, 0, box);   // 2D first: it is what the hand is watching
+      baked({ voxels: (box.hi[0] - box.lo[0] + 1) * (box.hi[1] - box.lo[1] + 1) * (box.hi[2] - box.lo[2] + 1) });
+      drew = true;
+    }
+    if (this.dirty3D && !this.baking3D && this.volTex) {
+      this.dirty3D = false;
+      this.baking3D = true;
+      // `absorbed` is how many strokes this one bake is catching up on. 1 means 3D kept pace with
+      // the hand; a large number means the volume bake is the bottleneck on this machine, which is
+      // exactly what has to be known before blaming the labels.
+      const baked = t.start("seg.3d.bake");
+      this.baker.bakeInto(this.volTex, this.palette, this.sigma);
+      baked({ absorbed: this.absorbed });
+      this.absorbed = 0;
+      drew = true;
+      // Ready = the GPU has finished what it was given. Anything painted in the meantime set
+      // dirty3D again and is picked up by the next drain, from the labelmap as it stands then.
+      void this.dev.queue.onSubmittedWorkDone().then(() => {
+        this.baking3D = false;
+        if (this.dirty3D) this.queueDrain();
+      });
+    }
+    if (drew) this.scene?.view?.redraw();
+  }
+
   async onNodeAdded(node: MrsonNode, scene: LiveScene): Promise<void> {
     if (node.type !== "segmentation" || !node.zarr) return;
+    this.scene = scene;
     const sig = JSON.stringify(node.zarr);
     if (this.baker && sig === this.zarrSig) { this.apply(node, scene); return; }   // display-only change → keep the bake
+    if (this.baker && sig === this.liveSig) {
+      // The brush already showed these voxels box by box (logic/paint-bus.ts). Re-fetching and
+      // re-uploading the volume to arrive at the picture already on screen is what made every
+      // throttled commit mid-stroke cost a full decompress and a full upload.
+      this.zarrSig = sig;
+      this.apply(node, scene);
+      return;
+    }
     this.blobBaseHref = scene.blobBase();
     const zv = await fetchZarrVolume(this.blobBaseHref, node.zarr as ZarrDesc, this.onBytes);
     const lab = Uint8Array.from(zv.data);   // labels back to u8
@@ -729,8 +829,11 @@ export class SegmentationDisplayableManager implements DisplayableManager {
   /** Re-colorize the crisp slice overlay (σ=0) + smoothed 3D field (σ) into the resident output
    *  textures from a palette — reuses the baker's uploaded labelmap, pipelines, and scratch. */
   private recolorize(palette: Float32Array) {
+    this.palette = palette;
     this.baker!.bakeInto(this.overlayTex!, palette, 0);
     this.baker!.bakeInto(this.volTex!, palette, this.sigma);
+    this.pending2D = null;        // a full bake supersedes any box waiting to be re-baked
+    this.dirty3D = false;
   }
 
   onNodeRemoved(id: string, scene: LiveScene) { if (id === this.segId) this.reset(scene); }
@@ -748,9 +851,16 @@ export class SegmentationDisplayableManager implements DisplayableManager {
     this.segId = undefined;
     this.added = false;
     this.palKey = "";
+    this.palette = undefined;
     this.zarrSig = "";
+    this.liveSig = "";
+    this.pending2D = null;
+    this.dirty3D = false;
   }
 }
+
+function min3(a: Vec3, b: Vec3): Vec3 { return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])]; }
+function max3(a: Vec3, b: Vec3): Vec3 { return [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])]; }
 
 // ── Models (surface meshes) ─────────────────────────────────────────────────
 

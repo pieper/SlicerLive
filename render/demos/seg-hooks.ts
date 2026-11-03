@@ -12,6 +12,7 @@ import {
   computeStats,
   createSegmentation,
 } from "../../logic/segmentation-editor.ts";
+import { setTelemetry, SessionTelemetry, telemetry, telemetryGaps } from "../../logic/telemetry.ts";
 
 /**
  * Install the hooks seg-editor-panel.ts expects.
@@ -69,6 +70,17 @@ export function installSegHooks(live: LiveScene, store: LocalBlobStore): void {
       } else {
         live.write({ op: "put", id, node });
       }
+    },
+    // The session record (logic/telemetry.ts). Exposed because it is the thing to collect at the end
+    // of a real annotation session, and because it is how a test observes that the display kept up:
+    // the bake counts and latencies are only meaningful from inside the page.
+    __telemetry: () => JSON.parse(JSON.stringify(telemetry().summary())),
+    __telemetryGaps: () => telemetryGaps(telemetry().summary()),
+    /** Start recording a new case. Provenance and subject are carried into the report. */
+    __telemetryReset: (subject?: Record<string, unknown>) => {
+      const t = setTelemetry(new SessionTelemetry());
+      if (subject) t.subject = subject;
+      return t.session;
     },
     __segTool: () => {
       const node = live.nodes.get("local-segmentEditor");

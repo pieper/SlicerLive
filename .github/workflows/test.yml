@@ -21,6 +21,6 @@ jobs:
         # GPU-facing modules trip TS lib strictness under deno check (BufferSource); the model/protocol files are checked.
         # logic/mrcom/resolve.ts is left out for the same reason, not its own: it reaches volumeToZarr and the DICOM
         # reader, which pull render/bake.ts and render/nrrd.ts into the graph. Its tests run in the unit tier.
-        run: deno check logic/stroke-path.ts test/run.ts test/tiers.ts test/oracle.ts harness/cdp.ts harness/slicer.ts harness/ready.ts render/liveops.ts render/mrson.ts render/selftest.ts mrson/validate.ts logic/mrcom/write.ts logic/mrcom/read.ts logic/mrcom/load.ts logic/mrcom/save-scene.ts logic/mrcom/voxels.ts logic/mrcom/resolvers.ts logic/dicom/segmentation.ts logic/dicomdb/ctk.ts logic/dicomdb/directory.ts
+        run: deno check logic/stroke-path.ts logic/paint-bus.ts logic/telemetry.ts test/run.ts test/tiers.ts test/oracle.ts harness/cdp.ts harness/slicer.ts harness/ready.ts render/liveops.ts render/mrson.ts render/selftest.ts mrson/validate.ts logic/mrcom/write.ts logic/mrcom/read.ts logic/mrcom/load.ts logic/mrcom/save-scene.ts logic/mrcom/voxels.ts logic/mrcom/resolvers.ts logic/dicom/segmentation.ts logic/dicomdb/ctk.ts logic/dicomdb/directory.ts
       - name: unit tier
         run: deno run -A test/run.ts

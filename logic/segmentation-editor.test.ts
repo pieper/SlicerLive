@@ -172,3 +172,33 @@ Deno.test("paint: the voxel count is maintained, not rescanned", async () => {
   await paintStroke(live, segId, SECOND, BRUSH);
   assertEquals(await commitPaint(live, store, segId), once, "re-painting the same voxels adds none");
 });
+
+Deno.test("paint: a commit asked for during another one is queued, not dropped", async () => {
+  // THE BUG: commitPaint returned 0 while an earlier commit was still encoding, and nothing re-ran
+  // it. The 120 ms throttle fires mid-drag; if the pointer comes up while that encode is in flight,
+  // the stroke-end commit - the one meant to store everything - was thrown away. The voxels stayed
+  // in the resident labelmap and on screen, so the stroke LOOKED complete and came back short.
+  // In the browser this cost exactly half a stroke: 462 voxels of a 910-voxel drag.
+  const { live, store, imageId } = await scene();
+  const { segId } = await createSegmentation(live, store, imageId);
+
+  await paintStroke(live, segId, FIRST, BRUSH);
+  const throttled = commitPaint(live, store, segId);     // in flight, deliberately NOT awaited
+  await paintStroke(live, segId, SECOND, BRUSH);         // the rest of the drag
+  const atStrokeEnd = commitPaint(live, store, segId);   // what pointerup does
+  await Promise.all([throttled, atStrokeEnd]);
+
+  // The stored labelmap - not the resident one - has to hold the whole stroke.
+  const { fetchZarrVolumeNative } = await import("../render/zarr.ts");
+  const lab = await fetchZarrVolumeNative(live.blobBase(), live.nodes.get(segId)!.zarr as never);
+  const stored = lab.data as unknown as Uint8Array;
+  let count = 0;
+  for (let i = 0; i < stored.length; i++) if (stored[i]) count++;
+
+  const reference = await createSegmentation(live, store, imageId);
+  await paintStroke(live, reference.segId, FIRST, BRUSH);
+  await paintStroke(live, reference.segId, SECOND, BRUSH);
+  const expected = await commitPaint(live, store, reference.segId);
+
+  assertEquals(count, expected, "an interrupted commit stored the same voxels as an unhurried one");
+});

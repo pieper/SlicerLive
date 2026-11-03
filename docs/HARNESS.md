@@ -38,6 +38,12 @@ deno run -A test/run.ts --gpu --update-golden   # regenerate goldens (review the
 | T4 parity | `*.parity.test.ts` | + Slicer over MCP (`harness/slicer.ts`; build the scene with `deno run -A harness/parity/setup.ts`) | closed-loop MRML↔mrson property rows in `harness/fixtures/parity/*.json` (`test/oracle.ts`), both directions, with tolerances and the Slicer reference per row |
 | T5 self-test | in-page | browser | `window.__slicerlive.selfTest()` runs checks registered with `render/selftest.ts`; T3 asserts `fail === 0` |
 
+**T3 serves built bundles, and nothing rebuilds them.** `render/demos/*.js` is gitignored and made by
+hand (`deno run -A npm:esbuild@0.21.5 render/demos/<page>.ts --bundle --format=esm
+--outfile=render/demos/<page>.js`); the static server just serves files. A T3 run after editing
+anything the page imports therefore tests the OLD code and passes, which is worse than failing.
+Rebuild the pages your change reaches before believing a T3 result.
+
 Rules: assert numbers, not screenshots; no fixed sleeps (use `waitReady`/`waitIdle`/`waitStable`); one CDP client (`harness/cdp.ts`) and one Slicer client (`harness/slicer.ts`); parity rows reference the Slicer class/algorithm they pin. CI (`.github/workflows/test.yml`) runs T1 only; T2–T4 run locally with the commands above.
 
 ## Two drivers

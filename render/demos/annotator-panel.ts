@@ -16,6 +16,7 @@ import {
   type Provenance,
   provenanceGaps,
 } from "../../logic/dicom/annotator.ts";
+import { telemetry } from "../../logic/telemetry.ts";
 
 const KEY = "sl.annotator";
 
@@ -44,12 +45,19 @@ try {
 }
 
 const save = () => {
+  // The session record carries the same identity as the written objects, so a telemetry report and
+  // a SEG from one sitting cannot disagree about who did the work.
+  telemetry().provenance = currentProvenance();
   try {
     localStorage.setItem(KEY, JSON.stringify(stored));
   } catch {
     // nothing to do: the session still works, it just will not be remembered
   }
 };
+
+// A remembered identity reaches the record without waiting for an edit: an expert who typed their
+// details last week should not come out anonymous in today's session.
+telemetry().provenance = currentProvenance();
 
 /** What the writers want, built from what was typed. */
 export function currentProvenance(producerVersion = "0"): Provenance {
