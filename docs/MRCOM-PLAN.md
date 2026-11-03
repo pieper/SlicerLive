@@ -739,6 +739,43 @@ a report naming every instance — and it is the path the demo and the browser t
 to **close 14c as satisfied by `save-scene.ts`** and keep `write.ts` as the thing that writes one
 Secondary Capture, which is what its name says.
 
+### 9.6 Live paint for real ground truth — DONE, with four things to decide
+
+Done 2026-11-02, for the LNQ / PanTS annotation path (commits `c5bf73c`, `d7269e1`):
+
+- **The hand's path, not the chords between dropped frames.** `logic/stroke-path.ts` resamples a
+  stroke with a centripetal Catmull-Rom spline and splits at turns sharper than 60 degrees, so a
+  traced curve is a curve and a deliberate right angle stays exact (0.00 mm outside the turn, down
+  from 1.48 mm). Batches overlap by `STROKE_OVERLAP` points, because the curve through a point
+  depends on its neighbours on both sides.
+- **Both views update mid-drag.** `logic/paint-bus.ts` publishes the touched box synchronously; the
+  display uploads that box and coalesces the bakes - 2D per frame, 3D when the GPU has caught up,
+  consuming everything since. Measured: 13 moves to 13 strokes, 12 2D bakes, 12 3D bakes, 0 commits,
+  all before the button came up.
+- **No thinning of input, no bookkeeping in front of the hand.** The 60 ms send gate is gone (it only
+  discarded where the hand had been); storage is debounced behind the pointer with a 1.5 s deadline.
+- **The session is recorded.** `logic/telemetry.ts` - identity, subject, working time, tools, the
+  correction signal, and what the display cost. `window.__telemetry()` / `__telemetryGaps()`.
+
+Two bugs surfaced while measuring, both losing voxels that were already on screen: a commit asked
+for during another was dropped and never retried (half a stroke, intermittently), and the
+touched-chunk set was cleared wholesale after an encode. Both have regression tests.
+
+**Questions for Steve:**
+
+1. **Where does a session record go?** It is in memory and exported only when asked. Options: a
+   private element in the MRCOM scene instance (travels with the scene, but it is a de-identification
+   surface - see §10.1), a sidecar JSON beside the written series, or both. Not guessed.
+2. **Is a region-accurate 3D bake worth a third scratch volume?** The smooth bake runs over the whole
+   volume today because a region would leave a blurred halo ring with two ping-pong textures. A third
+   costs 8 bytes per voxel. `seg.3d.bake`'s `absorbed` field answers this from real sessions - if it
+   is routinely 1, nothing is needed.
+3. **What else should telemetry record?** Painting, baking and storing are instrumented. Undo/redo
+   counts, slice navigation and window/level changes are not, and undo/redo in particular is a
+   direct uncertainty signal. Worth adding before the first real session?
+4. **Timings are CPU-side submit costs, not GPU completion.** Honest about it in the code. If "when
+   the pixels lit up" matters for the quality covariate, that needs frame instrumentation.
+
 ## 10. Open risks
 
 1. **De-identification is the one to get right now, not later.** The screenshot is burned-in
