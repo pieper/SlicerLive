@@ -349,3 +349,86 @@ export function registerByDistanceMap(
     box,
   };
 }
+
+
+/** A mask with the grid it lives on. Axis-aligned, so only origin, spacing and dims are needed. */
+export interface GriddedMask {
+  mask: ArrayLike<number>;
+  dims: [number, number, number];
+  /** World position of voxel (0,0,0). */
+  origin: Vec3;
+  spacing: Vec3;
+}
+
+/**
+ * Put two masks on ONE grid that covers both, in world coordinates.
+ *
+ * Resampling the moving mask onto the FIXED study's grid silently clips whatever falls outside it,
+ * and two whole-body scans rarely cover the same range: on the ACRIN pair the baseline pelvis sits
+ * below the follow-up's first slice, so the hip bones arrived at the registration with a slice
+ * missing and could not be fitted. Slicer avoids this the same way, by resampling both onto a
+ * common reference geometry.
+ *
+ * Both grids must share spacing and orientation (axis-aligned); only the origins may differ.
+ */
+export function onCommonGrid(
+  a: GriddedMask,
+  b: GriddedMask,
+): { a: Uint8Array; b: Uint8Array; dims: [number, number, number]; origin: Vec3; spacing: Vec3 } | null {
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(a.spacing[i] - b.spacing[i]) > 1e-6) return null;
+  }
+  const sp = a.spacing;
+  // World extent of each grid, then the union, snapped to a's phase so no interpolation is needed.
+  const lo: Vec3 = [0, 0, 0], hi: Vec3 = [0, 0, 0];
+  for (let i = 0; i < 3; i++) {
+    const al = a.origin[i], ah = a.origin[i] + (a.dims[i] - 1) * sp[i];
+    const bl = b.origin[i], bh = b.origin[i] + (b.dims[i] - 1) * sp[i];
+    lo[i] = Math.min(al, bl);
+    hi[i] = Math.max(ah, bh);
+  }
+  const dims: [number, number, number] = [0, 0, 0];
+  const origin: Vec3 = [0, 0, 0];
+  for (let i = 0; i < 3; i++) {
+    // Keep a's sample phase: shift the union's lower bound to the nearest of a's sample positions.
+    const steps = Math.ceil((a.origin[i] - lo[i]) / sp[i] - 1e-6);
+    origin[i] = a.origin[i] - steps * sp[i];
+    dims[i] = Math.max(1, Math.round((hi[i] - origin[i]) / sp[i]) + 1);
+  }
+  const n = dims[0] * dims[1] * dims[2];
+  if (!Number.isFinite(n) || n <= 0 || n > 400_000_000) return null;
+
+  const place = (m: GriddedMask): Uint8Array => {
+    const out = new Uint8Array(n);
+    const off = [0, 1, 2].map((i) => Math.round((m.origin[i] - origin[i]) / sp[i]));
+    const [mx, my, mz] = m.dims;
+    for (let k = 0; k < mz; k++) {
+      const dk = k + off[2];
+      if (dk < 0 || dk >= dims[2]) continue;
+      for (let j = 0; j < my; j++) {
+        const dj = j + off[1];
+        if (dj < 0 || dj >= dims[1]) continue;
+        const src = (k * my + j) * mx;
+        const dst = (dk * dims[1] + dj) * dims[0] + off[0];
+        for (let i = 0; i < mx; i++) {
+          const di = off[0] + i;
+          if (di < 0 || di >= dims[0]) continue;
+          if (m.mask[src + i]) out[dst + i] = 1;
+        }
+      }
+    }
+    return out;
+  };
+  return { a: place(a), b: place(b), dims, origin, spacing: sp };
+}
+
+/** Register two masks that live on DIFFERENT grids, by putting them on a common one first. */
+export function registerGriddedMasks(
+  fixed: GriddedMask,
+  moving: GriddedMask,
+  opts: DistanceMapFitOptions = {},
+): DistanceMapFit | null {
+  const c = onCommonGrid(fixed, moving);
+  if (!c) return null;
+  return registerByDistanceMap(c.a, c.b, c.dims, c.spacing, c.origin, opts);
+}

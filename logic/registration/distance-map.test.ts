@@ -134,3 +134,56 @@ Deno.test("the origin is honoured, so world coordinates come back in world coord
   assertAlmostEquals(b.translationMm[0], a.translationMm[0], 0.4);
   assertAlmostEquals(b.rotationDeg, a.rotationDeg, 1.5);
 });
+
+// ── registering across two grids that only partly overlap ──────────────────────────────────────
+
+import { onCommonGrid, registerGriddedMasks } from "./distance-map.ts";
+
+Deno.test("a common grid keeps everything both masks hold", () => {
+  // Two grids offset in z, overlapping only in part — which is the normal case for two whole-body
+  // scans that started at different table positions.
+  const a = { mask: new Uint8Array(4 * 4 * 4), dims: [4, 4, 4] as [number, number, number], origin: [0, 0, 0] as Vec3, spacing: [2, 2, 2] as Vec3 };
+  const b = { mask: new Uint8Array(4 * 4 * 4), dims: [4, 4, 4] as [number, number, number], origin: [0, 0, -6] as Vec3, spacing: [2, 2, 2] as Vec3 };
+  a.mask[0] = 1;                       // a's first voxel, at z = 0
+  b.mask[0] = 1;                       // b's first voxel, at z = -6, OUTSIDE a's grid
+  const c = onCommonGrid(a, b)!;
+  assert(c, "no common grid");
+  const count = (m: Uint8Array) => { let n = 0; for (const v of m) if (v) n++; return n; };
+  assertEquals(count(c.a), 1, "a's voxel was lost");
+  assertEquals(count(c.b), 1, "b's voxel was lost — this is the clipping the helper exists to stop");
+  assertEquals(c.origin[2], -6);
+  assertEquals(c.dims[2], 7);          // -6 .. 6 at 2 mm
+  // Different spacings cannot share a grid without interpolating, so it refuses.
+  assertEquals(onCommonGrid(a, { ...b, spacing: [2, 2, 3] as Vec3 }), null);
+});
+
+Deno.test("a structure outside the other study's extent still registers", () => {
+  // The exact failure seen on the real data: the moving structure sits below the fixed grid, so
+  // resampling onto the fixed grid lost a slice of it and the fit was 10 mm out.
+  const dims: [number, number, number] = [40, 40, 40];
+  const sp: Vec3 = [2, 2, 2];
+  const blob = (ox: number, oy: number, oz: number) => {
+    const m = new Uint8Array(40 * 40 * 40);
+    for (let k = 0; k < 40; k++) {
+      for (let j = 0; j < 40; j++) {
+        for (let i = 0; i < 40; i++) {
+          const x = i - 20 - ox, y = j - 20 - oy, z = k - 20 - oz;
+          if (x * x / 64 + y * y / 25 + z * z / 16 <= 1) m[(k * 40 + j) * 40 + i] = 1;
+        }
+      }
+    }
+    return m;
+  };
+  // The moving grid starts 60 mm lower, and its blob sits near its own bottom.
+  const fixed = { mask: blob(0, 0, 0), dims, origin: [0, 0, 0] as Vec3, spacing: sp };
+  const moving = { mask: blob(2, -1, 0), dims, origin: [0, 0, -60] as Vec3, spacing: sp };
+  const fit = registerGriddedMasks(fixed, moving, { pad: [8, 8, 8] })!;
+  assert(fit, "no fit across the two grids");
+  // The blob must move up by 60 mm plus its own 4 mm / -2 mm offsets.
+  assertAlmostEquals(fit.translationMm[2], 60, 2.5);
+  assertAlmostEquals(fit.translationMm[0], -4, 2.5);
+  assertAlmostEquals(fit.translationMm[1], 2, 2.5);
+  // Sub-voxel on a 2 mm grid. This blob is only ~670 voxels; the real bones reach 0.9-1.7 mm
+  // because they are 5,000 to 10,000, so the residual here is discretisation, not misalignment.
+  assert(fit.rmsMm < 2.5, `surfaces ${fit.rmsMm.toFixed(2)} mm apart`);
+});
