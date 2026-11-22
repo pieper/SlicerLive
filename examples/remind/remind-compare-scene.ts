@@ -413,7 +413,7 @@ export class RemindScene {
     const editable = new EditableSegmentation(dev, cap.dims, { ijkToRAS: cap.ijkToRAS });
     editable.loadLabelmap(cap.lab);
     const logic = new SegmentationLogic(dev, editable, {
-      renderMode: "sdf", boundaryMode: "outer", opacity: 1, clippable: true,
+      boundaryMode: "outer", opacity: 1, clippable: true,
     });
     for (const s of row.segs) logic.setLabelColor(s.label, s.color);
     logic.setGlobalOpacity(this.segsOn ? this.shellOp : 0);

@@ -239,7 +239,7 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
   textureStore(t_out, c, vec4<f32>(center.r, gb.x, gb.y, center.a));
 }`;
 
-function gaussHalfKernel(sigma: number): { radius: number; w: Float32Array } {
+export function gaussHalfKernel(sigma: number): { radius: number; w: Float32Array } {
   const radius = Math.max(1, Math.min(15, Math.ceil(3 * sigma)));
   const raw = new Float32Array(radius + 1);
   let total = 0;

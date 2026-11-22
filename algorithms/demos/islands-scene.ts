@@ -126,7 +126,7 @@ export function buildIslandsScene(gpu: Gpu, format?: GPUTextureFormat, opts: { r
   generate();
 
   const seg = new EditableSegmentation(gpu.device, dims, { ijkToRAS });
-  const logic = new SegmentationLogic(gpu.device, seg, { renderMode: "sdf", boundaryMode: "all", opacity: 1.0, refineDelayMs: opts.refineDelayMs });
+  const logic = new SegmentationLogic(gpu.device, seg, { boundaryMode: "all", opacity: 1.0, refineDelayMs: opts.refineDelayMs });
   const applyLooks = () => { for (const lk of looks) { logic.setLabelColor(lk.id, lk.color); logic.setLabelOpacity(lk.id, lk.op); logic.setLabelShading(lk.id, lk.shading); } };
   applyLooks();
   seg.loadLabelmap(lab);

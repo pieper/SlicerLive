@@ -7,7 +7,7 @@
 //
 // Each builder mirrors the corresponding test in SlicerWGPU/SceneRendering/SceneRendering.py.
 
-import { ImageField, SegmentField } from "../fields.ts";
+import { type Field, ImageField } from "../fields.ts";
 import { FiducialField, type Sphere } from "../fiducial-field.ts";
 import { loadSceneVolumeField, type SceneVolume } from "../scene-volume.ts";
 import { EditableSegmentation } from "../../algorithms/editable-segmentation.ts";
@@ -108,10 +108,10 @@ export const SEGMENTS: { name: string; color: [number, number, number]; test: (v
 
 export interface SegmentationScene {
   sv: SceneVolume;
-  /** The 3D segmentation as ONE unified colorized-SDF SegmentField (the default seg render method —
-   *  padded SDF grid + background-clamped normals → crisp caps, no boundary speckle). `segments` stays
-   *  an array so callers that spread it into scene.build() are unchanged. */
-  segments: SegmentField[];
+  /** The 3D segmentation as ONE field for every segment (SegmentationLogic's default renderer, the
+   *  Slicer #9570 per-segment label surfaces). `segments` stays an array so callers that spread it
+   *  into scene.build() are unchanged. */
+  segments: Field[];
   counts: number[];
   /** Owns the SDF GPU resources; call destroy() when dropping the scene. */
   logic: SegmentationLogic;
@@ -133,7 +133,7 @@ export async function buildSegmentation(dev: GPUDevice, onBytes?: (n: number) =>
     else if (SEGMENTS[0].test(v[i])) { lab[i] = 1; counts[0]++; }
   }
   const editable = new EditableSegmentation(dev, sv.dims, { ijkToRAS: sv.ijkToRAS });
-  const logic = new SegmentationLogic(dev, editable, { renderMode: "sdf", opacity: 1 });
+  const logic = new SegmentationLogic(dev, editable, { opacity: 1 });
   logic.setLabelColor(1, SEGMENTS[0].color);
   logic.setLabelColor(2, SEGMENTS[1].color);
   editable.loadLabelmap(lab);

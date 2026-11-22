@@ -5,6 +5,12 @@
 //
 //   EditableSegmentation.masterTexture()  (r32uint, algorithms/, effects write)
 //        │
+//        ├─ renderMode "label"   : LabelSurfaceBaker → LabelSurfaceField (DEFAULT): the per-segment
+//        │                         surfaces of Slicer/Slicer#9570 — a face-seeded signed distance
+//        │                         smoothed by twicing (one-voxel sheets and gaps survive), a segment
+//        │                         per point from baked shares, walls between touching segments, and
+//        │                         colour + opacity in a palette texture (an opacity change is a 1 KB
+//        │                         write; only showing/hiding a segment re-bakes).            [render/]
 //        ├─ renderMode "sdf"     : JfaSdfBaker → colorized signed-distance (rgba16float: rgb=label
 //        │                         colour, a=signed mm) + an attr texture whose .b is the BAND-
 //        │                         LIMITED label field (G_σ * indicator) → SegmentField mode "sdf":
@@ -22,16 +28,29 @@
 import { EditableSegmentation } from "../algorithms/editable-segmentation.ts";
 import { ColorizeBaker } from "../render/bake.ts";
 import { JfaSdfBaker } from "../render/sdf-bake.ts";
-import { SegmentField } from "../render/fields.ts";
+import { type Field, SegmentField } from "../render/fields.ts";
+import { LABEL_SURFACE_MAX_DIM, type LabelSurfaceBakeOpts, LabelSurfaceBaker } from "../render/label-surface-bake.ts";
+import { LabelSurfaceField } from "../render/label-surface-field.ts";
+
+export type SegmentRenderMode = "label" | "sdf" | "surface";
+
+/** Live options of the "label" renderer (uniforms only; the caller syncs the scene). */
+export interface LabelSurfaceRenderOpts {
+  walls: boolean;                             // walls between touching segments
+  bothFaces: boolean;                         // see-through meets opaque: draw both faces (Slicer) or the opaque one only (Albula)
+  seamPx: number;                             // colour transition at a seam on the outer surface, pixels
+}
 
 export interface SegmentationLogicOpts {
-  renderMode?: "sdf" | "surface";            // sdf = crisp terrace-free (default); surface = Gaussian gradient-opacity
-  sigmaVoxels?: number;                       // presence smoothing (surface mode only; default 1.0)
+  /** label = Slicer #9570 per-segment surfaces (default); sdf = the JfaSdfBaker solid; surface =
+   *  Gaussian gradient-opacity. "label" falls back to "sdf" for a grid over 1018 voxels on a side. */
+  renderMode?: SegmentRenderMode;
+  sigmaVoxels?: number;                       // smoothing σ in voxels (label/sdf: surface smoothing; surface: presence Gaussian; default 1.0)
   bandMm?: number;                            // shell half-thickness (sdf mode; default = 1 voxel)
   color?: [number, number, number];           // colour for label 1 (single-label convenience; use setLabelColor for more)
   opacity?: number;                           // segment 3D opacity (default 1)
   refineDelayMs?: number;                     // debounce before the settle-refine (capability-tuned; default 180)
-  boundaryMode?: "outer" | "all";             // sdf: "outer" = shell only at segment↔background (default; crisp separated segments). "all" = shell at ANY label change (multi-material interface field) so EMBEDDED/NESTED labels surface too — islands within islands — without one SDF per segment.
+  boundaryMode?: "outer" | "all";             // sdf only (label always has walls): "outer" = shell only at segment↔background (default; crisp separated segments). "all" = shell at ANY label change (multi-material interface field) so EMBEDDED/NESTED labels surface too — islands within islands — without one SDF per segment.
   clippable?: boolean;                        // let scene clip boxes crop the shell (default false — Slicer's ROI crops the volume, not the segmentation; spine-compare's extent control opts in)
   /** Let rebakeShellRegion() re-flood only the changed box instead of the whole grid. Fast (~17 ms
    *  against ~70 ms at a typical grid) but NOT exact: after a run of patches the result still drifts
@@ -40,6 +59,15 @@ export interface SegmentationLogicOpts {
    *  whether two segmentations differ cannot afford to be approximately right about either. Opt in
    *  for live editing, where the next stroke corrects it anyway. */
   regionReflood?: boolean;
+  /** label mode: the spacing (mm, per axis) of the image the labelmap was resampled FROM. σ is then in
+   *  voxels of ITS largest spacing and gaps are filled as on ITS grid, as Slicer does (see
+   *  LabelSurfaceBakeOpts.sourceSpacingMm) — without it a thick-slice CT resampled to a finer isotropic
+   *  grid keeps its slice terraces. Default: the labelmap's own spacing. */
+  sourceSpacingMm?: [number, number, number];
+  /** label mode: the bake choices other than σ (outer surface, deepest voxel, gap fill, thin rule). */
+  labelBake?: Partial<Omit<LabelSurfaceBakeOpts, "sigmaVoxels">>;
+  /** label mode: walls, both faces, seam width. */
+  labelRender?: Partial<LabelSurfaceRenderOpts>;
 }
 
 function invertAffine(m: number[]): number[] {
@@ -60,8 +88,16 @@ function invertAffine(m: number[]): number[] {
 }
 
 export class SegmentationLogic {
-  readonly renderMode: "sdf" | "surface";
+  readonly renderMode: SegmentRenderMode;
   private clippable: boolean;
+  private lsb?: LabelSurfaceBaker;             // label path
+  private lsf?: LabelSurfaceField;
+  private lsRender: LabelSurfaceRenderOpts = { walls: true, bothFaces: true, seamPx: 1 };
+  private visibilityDirty = false;             // label: a segment was shown or hidden since the last bake
+  private labelsDirty = false;                 // label: the labelmap was edited since the last bake
+  private bakePending = false;                 // label: a bake is queued for the end of this task
+  /** label mode: GPU time of the last bake, ms (to queue completion; 0 until the first one lands). */
+  lastBakeMs = 0;
   private sdf?: JfaSdfBaker;                   // sdf path
   private baker?: ColorizeBaker;               // surface path
   private presenceTex?: GPUTexture;
@@ -71,6 +107,7 @@ export class SegmentationLogic {
   private palette = new Float32Array(256 * 4);      // label id → (r,g,b, opacity); shared by both paths
   private modePalette = new Float32Array(256 * 4);  // label id → (.x = shading mode: 0 surface / 1 volume) — sdf only
   private segField?: SegmentField;
+  private device: GPUDevice;
   private redrawCbs: Array<() => void> = [];
   private unsubDirty: () => void;
   private refineTimer?: ReturnType<typeof setTimeout>;
@@ -79,7 +116,13 @@ export class SegmentationLogic {
   private regionReflood: boolean;
 
   constructor(device: GPUDevice, private seg: EditableSegmentation, opts: SegmentationLogicOpts = {}) {
-    this.renderMode = opts.renderMode ?? "sdf";
+    this.device = device;
+    let mode: SegmentRenderMode = opts.renderMode ?? "label";
+    if (mode === "label" && seg.dims.some((d) => d + 6 > LABEL_SURFACE_MAX_DIM)) {
+      console.warn(`SegmentationLogic: ${seg.dims.join("×")} is too large for the label renderer; using sdf`);
+      mode = "sdf";
+    }
+    this.renderMode = mode;
     this.sigma = opts.sigmaVoxels ?? 1.0;
     this.bandMm = opts.bandMm;
     this.opacity = opts.opacity ?? 1.0;
@@ -87,6 +130,23 @@ export class SegmentationLogic {
     this.boundaryMode = opts.boundaryMode ?? "outer";
     this.clippable = opts.clippable ?? false;
     this.regionReflood = opts.regionReflood ?? false;
+    this.lsRender = { ...this.lsRender, ...opts.labelRender };
+
+    if (this.renderMode === "label") {
+      this.lsb = new LabelSurfaceBaker(device, seg.masterTexture(), seg.dims, seg.ijkToRAS,
+        { ...opts.labelBake, sigmaVoxels: this.sigma, sourceSpacingMm: opts.sourceSpacingMm });
+      this.setLabelColor(1, opts.color ?? [0.30, 0.85, 0.55]);
+      this.bakeLabels();
+      // Edits arrive in bursts (a test set writes several features, a stroke several segments in one
+      // task): bake once at the end of the task, not once per edit.
+      this.unsubDirty = seg.onDirty(() => {
+        this.labelsDirty = true;
+        if (this.bakePending) return;
+        this.bakePending = true;
+        queueMicrotask(() => { this.bakePending = false; if (this.labelsDirty) { this.bakeLabels(); this.notify(); } });
+      });
+      return;
+    }
     this.setLabelColor(1, opts.color ?? [0.30, 0.85, 0.55]);   // single-label convenience default
 
     if (this.renderMode === "sdf") {
@@ -104,10 +164,26 @@ export class SegmentationLogic {
     this.unsubDirty = seg.onDirty(() => { this.rebake(); for (const cb of this.redrawCbs) cb(); this.scheduleRefine(); });
   }
 
+  private notify() { for (const cb of this.redrawCbs) cb(); }
+
+  /** label: one full bake (palette included), timed to queue completion. */
+  private bakeLabels() {
+    const t0 = performance.now();
+    this.lsb!.bake();
+    this.visibilityDirty = false;
+    this.labelsDirty = false;
+    this.device.queue.onSubmittedWorkDone().then(() => { this.lastBakeMs = performance.now() - t0; });
+  }
+
   /** Assign a display colour to a label id (0..255). Keeps the current opacity (defaults to 1 =
-   *  opaque). Takes effect on the next rebake. */
+   *  opaque). Takes effect on the next rebake (label mode: refineNow(), a palette write). */
   setLabelColor(id: number, rgb: [number, number, number]) {
     if (id < 1 || id > 255) return;
+    if (this.lsb) {
+      const first = this.lsb.labelOpacity(id) === 0;   // as the sdf palette: an unshown label becomes opaque
+      if (this.lsb.setLabel(id, rgb, first ? 1 : null)) this.visibilityDirty = true;
+      return;
+    }
     const o = id * 4;
     this.palette[o] = rgb[0]; this.palette[o + 1] = rgb[1]; this.palette[o + 2] = rgb[2];
     if (this.palette[o + 3] === 0) this.palette[o + 3] = 1;   // first definition → opaque
@@ -117,11 +193,16 @@ export class SegmentationLogic {
    *  rendering (see through outer segments to inner ones). Rebake/refine to apply. */
   setLabelOpacity(id: number, opacity: number) {
     if (id < 1 || id > 255) return;
+    if (this.lsb) {
+      if (this.lsb.setLabel(id, null, opacity)) this.visibilityDirty = true;
+      return;
+    }
     this.palette[id * 4 + 3] = Math.max(0, Math.min(1, opacity));
   }
 
   /** Per-segment shading (sdf mode): "surface" = crisp SDF shell (surface model), "volume" = DVR fill
-   *  of the interior (translucent cloud). Rebake/refine to apply. */
+   *  of the interior (translucent cloud). Rebake/refine to apply. The label renderer draws every
+   *  segment as a surface and ignores this. */
   setLabelShading(id: number, shading: "surface" | "volume") {
     if (id < 1 || id > 255) return;
     this.modePalette[id * 4] = shading === "volume" ? 1 : 0;
@@ -143,6 +224,13 @@ export class SegmentationLogic {
   /** Run the settle-refine now (JFA+2 + tighter distance blur + colour-seam blur), then redraw.
    *  Public so a test — or an app that knows the edit is done — can force the high-quality bake. */
   refineNow() {
+    if (this.lsb) {
+      // label: apply palette changes — a bake only if a segment was shown or hidden (or an edit is still
+      // queued), else a 1 KB palette write.
+      if (this.visibilityDirty || this.labelsDirty) this.bakeLabels(); else this.lsb.flushPalette();
+      this.notify();
+      return;
+    }
     if (this.refineTimer !== undefined) { clearTimeout(this.refineTimer); this.refineTimer = undefined; }
     if (this.sdf) { this.sdf.setPalette(this.palette); this.sdf.setModePalette(this.modePalette); this.sdf.refine(); for (const cb of this.redrawCbs) cb(); }
   }
@@ -189,6 +277,7 @@ export class SegmentationLogic {
    *  refine quality — JFA re-flood, finalize, seam blurs — over just the region, immediately.
    *  Small regions bake in ~ms, so stepping through per-label visibility stays real-time. */
   rebakeShellRegion(regionRAS: { lo: [number, number, number]; hi: [number, number, number] }) {
+    if (this.lsb) { this.bakeLabels(); this.notify(); return; }   // label: no partial bake (yet)
     if (!this.sdf) { this.rebake(); return; }
     const region = this.regionToIjk(regionRAS);
     // A PATCH HAS TO BE SMALL ENOUGH FOR THE FLOOD TO FILL IT. Capping the jump-flood at the halo
@@ -216,6 +305,7 @@ export class SegmentationLogic {
   }
 
   refreshOpacity(regionRAS?: { lo: [number, number, number]; hi: [number, number, number] }) {
+    if (this.lsb) { this.refineNow(); return; }
     if (!this.sdf) { this.rebake(); return; }
     this.sdf.setPalette(this.palette);
     if (regionRAS) {
@@ -230,9 +320,14 @@ export class SegmentationLogic {
     for (const cb of this.redrawCbs) cb();
   }
 
-  /** A SegmentField bound to the shared render texture — hand this to the SceneRenderer once; edits
-   *  update it in place. Colour comes from the texture (per-label); the uniform supplies opacity. */
-  field(): SegmentField {
+  /** The field to hand to the SceneRenderer once; edits update its textures in place. label mode: a
+   *  LabelSurfaceField; otherwise a SegmentField whose colour comes from the texture (per-label) and
+   *  whose uniform supplies the global opacity. */
+  field(): Field {
+    if (this.lsb) {
+      if (!this.lsf) this.lsf = new LabelSurfaceField(this.lsb, { ...this.lsRender, opacity: this.opacity, clippable: this.clippable });
+      return this.lsf;
+    }
     if (!this.segField) {
       const tex = this.sdf ? this.sdf.sdfTexture() : this.presenceTex!;
       // sdf: a tight shell band (≈0.65 voxel) gives a crisp edge on the smooth SDF without under-
@@ -261,7 +356,29 @@ export class SegmentationLogic {
 
   /** Live GLOBAL segmentation opacity (0..1) — the field-level multiplier over every segment's own
    *  opacity. Caller does scene.syncUniforms() + redraw. */
-  setGlobalOpacity(o: number) { this.opacity = o; this.segField?.setOpacity(o); }
+  setGlobalOpacity(o: number) { this.opacity = o; this.segField?.setOpacity(o); this.lsf?.setOpacity(o); }
+
+  /** label mode: the bake options (σ, outer surface, deepest voxel, gap fill, thin rule). */
+  bakeOptions(): LabelSurfaceBakeOpts | undefined { return this.lsb?.options(); }
+  /** label mode: change bake options and re-bake. */
+  setBakeOptions(o: Partial<LabelSurfaceBakeOpts>) {
+    if (!this.lsb) return;
+    if (o.sigmaVoxels !== undefined) this.sigma = Math.max(0, o.sigmaVoxels);
+    this.lsb.setOptions(o); this.bakeLabels(); this.notify();
+  }
+  /** label mode: walls / both faces / seam width (uniforms; the caller syncs the scene on redraw). */
+  renderOptions(): LabelSurfaceRenderOpts { return { ...this.lsRender }; }
+  setRenderOptions(o: Partial<LabelSurfaceRenderOpts>) {
+    this.lsRender = { ...this.lsRender, ...o };
+    if (this.lsf) { this.lsf.setWalls(this.lsRender.walls); this.lsf.setBothFaces(this.lsRender.bothFaces); this.lsf.setSeamPx(this.lsRender.seamPx); }
+    this.notify();
+  }
+  /** GPU bytes the render path holds, counting the master labelmap. */
+  byteSize(): number {
+    if (this.lsb) { const [x, y, z] = this.lsb.dims; return x * y * z * LabelSurfaceBaker.bytesPerVoxel(); }
+    if (this.sdf) return this.sdf.byteSize();
+    const [x, y, z] = this.seg.dims; return x * y * z * (8 + 4);
+  }
 
   /** Surface smoothing, σ in VOXELS (0 = none) — the RECONSTRUCTION WIDTH of the band-limited label
    *  field. In sdf/outer mode the rendered surface is the 0.5 level set of p = G_σ * 1(label != 0):
@@ -274,6 +391,7 @@ export class SegmentationLogic {
    *  Re-bakes immediately (fast path, so a slider stays responsive) and schedules the settle
    *  refine, exactly as an edit does. */
   setSmoothing(sigmaVoxels: number) {
+    if (this.lsb) { this.setBakeOptions({ sigmaVoxels }); return; }
     this.sigma = Math.max(0, sigmaVoxels);
     this.sdf?.setSmoothing(this.sigma);
     this.segField?.setSmoothingVox(this.sigma);   // skip-horizon margin (caller syncs uniforms)
@@ -298,6 +416,6 @@ export class SegmentationLogic {
 
   destroy() {
     if (this.refineTimer !== undefined) clearTimeout(this.refineTimer);
-    this.unsubDirty(); this.sdf?.destroy(); this.baker?.destroy(); this.presenceTex?.destroy();
+    this.unsubDirty(); this.sdf?.destroy(); this.baker?.destroy(); this.presenceTex?.destroy(); this.lsb?.destroy();
   }
 }

@@ -66,7 +66,14 @@ console.log(`SEGRoulette SDF: build+bake ${bakeMs.toFixed(0)}ms (dims ${nx}³ ca
 // signals: (a) hiding EVERY segment leaves the seg surface fully gone, (b) all-50% is translucent so
 // the scene is dimmer than all-opaque but not gone — plus the per-segment readback round-trips.
 const litMask = (rgba: Uint8Array) => { const m = new Uint8Array(W * H); let n = 0; for (let i = 0; i < W * H; i++) if (Math.max(rgba[i*4], rgba[i*4+1], rgba[i*4+2]) >= 40) { m[i] = 1; n++; } return { m, n }; };
-const brightIn = (rgba: Uint8Array, mask: Uint8Array) => { let s = 0; for (let i = 0; i < W * H; i++) if (mask[i]) s += rgba[i*4] + rgba[i*4+1] + rgba[i*4+2]; return s; };
+// Mean per-pixel change over the opaque footprint (0..1). Not brightness: the background is not black,
+// so a see-through segment moves TOWARD it, which can brighten as well as darken — and a closed surface
+// at 50% shows two faces (1 - 0.5² = 75% coverage), so it is not much dimmer than opaque anyway.
+const changeIn = (a: Uint8Array, b: Uint8Array, mask: Uint8Array) => {
+  let s = 0, n = 0;
+  for (let i = 0; i < W * H; i++) if (mask[i]) { n++; for (let c = 0; c < 3; c++) s += Math.abs(a[i*4+c] - b[i*4+c]); }
+  return s / Math.max(1, n * 3 * 255);
+};
 const render2 = async () => { rs.scene.setCamera(cam.position, cam.focalPoint, cam.viewUp, cam.viewAngle, W, H); return await rs.scene.renderToRGBA(W, H); };
 
 rs.setSegmentOpacity(1, 0.5);
@@ -74,17 +81,16 @@ const triReadOk = rs.segmentOpacity(1) === 0.5 && rs.segmentOpacity(3) === 1;
 for (let s = 1; s <= 15; s++) rs.setSegmentOpacity(s, 1);
 const rgba100 = await render2();
 const { m: mask, n: lit100 } = litMask(rgba100);
-const bright100 = brightIn(rgba100, mask);          // brightness over the opaque-surface footprint
 for (let s = 1; s <= 15; s++) rs.setSegmentOpacity(s, 0.5);
-const bright50 = brightIn(await render2(), mask);   // ... same pixels, now translucent
+const change50 = changeIn(rgba100, await render2(), mask);   // the same pixels, now translucent
 for (let s = 1; s <= 15; s++) rs.setSegmentOpacity(s, 0);
 const lit0 = litMask(await render2()).n;
 const hideOk = lit0 < lit100 * 0.02;                // opacity 0 on all → seg surface gone
-const dimOk = bright50 < bright100 * 0.95;           // 50% measurably changes the render (opacity applied, not ignored); the strong see-through proof is render/test/tri-behind-seethrough.ts
-console.log(`tri-state: readback ${triReadOk ? "ok" : "MISMATCH"}; lit 100%=${lit100} → 0%=${lit0} (hide ${hideOk ? "ok" : "FAIL"}); bright 50/100 over footprint=${(bright50/bright100).toFixed(2)} (dim ${dimOk ? "ok" : "FAIL"})`);
+const dimOk = change50 > 0.03;                      // 50% measurably changes the render (opacity applied, not ignored); the strong see-through proof is render/test/tri-behind-seethrough.ts
+console.log(`tri-state: readback ${triReadOk ? "ok" : "MISMATCH"}; lit 100%=${lit100} → 0%=${lit0} (hide ${hideOk ? "ok" : "FAIL"}); 50% changes the footprint by ${(100 * change50).toFixed(1)}% (${dimOk ? "ok" : "FAIL"})`);
 
 const ok = seen.size >= 7 && rs.mode === "sdf" && rs.hasSeg && triReadOk && hideOk && dimOk;
-console.log(ok ? "PASS — unified colorized-SDF renders many segments + tri-state opacity hides/dims per segment" : "FAIL");
+console.log(ok ? "PASS — one segmentation field renders many segments + tri-state opacity hides/dims per segment" : "FAIL");
 rs.destroy();
 gpu.device.destroy();
 if (!ok) Deno.exit(1);

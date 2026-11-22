@@ -92,16 +92,19 @@ async function main() {
   };
   document.getElementById("paint")?.addEventListener("click", paintStroke);
 
-  // Render-path toggle: sdf (crisp, terrace-free surface model) ↔ surface (Gaussian gradient-opacity).
-  // Swaps in place, preserving the painted segmentation, so you can A/B the look.
+  // Render-path toggle: label (Slicer #9570 per-segment surfaces, the default) → sdf (the previous
+  // JfaSdfBaker solid) → surface (Gaussian gradient-opacity). Swaps in place, preserving the painted
+  // segmentation, so you can A/B the look (segcompare.html shows label and sdf side by side).
   const modeBtn = document.getElementById("mode") as HTMLButtonElement | null;
-  const syncModeBtn = () => { if (modeBtn) modeBtn.textContent = a.renderMode() === "sdf" ? "Render: SDF" : "Render: Gaussian"; };
+  const MODES = { label: ["Render: Label", "label surfaces (Slicer #9570)"], sdf: ["Render: SDF", "SDF (crisp, terrace-free)"], surface: ["Render: Gaussian", "Gaussian (gradient-opacity)"] } as const;
+  const NEXT = { label: "sdf", sdf: "surface", surface: "label" } as const;
+  const syncModeBtn = () => { if (modeBtn) modeBtn.textContent = MODES[a.renderMode()][0]; };
   syncModeBtn();
   modeBtn?.addEventListener("click", () => {
-    a.setRenderMode(a.renderMode() === "sdf" ? "surface" : "sdf");
+    a.setRenderMode(NEXT[a.renderMode()]);
     syncModeBtn();
     drawNow();
-    status(`render path: ${a.renderMode() === "sdf" ? "SDF (crisp, terrace-free)" : "Gaussian (gradient-opacity)"}`);
+    status(`render path: ${MODES[a.renderMode()][1]}`);
   });
 
   // Randomize the per-segment LOOK: each segment gets a random opacity + random surface/volume

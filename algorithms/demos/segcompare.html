@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Segment Surfaces Compared</title>
+<style>
+  :root { color-scheme: dark; --bg: #05060a; --panel: #0d1220; --line: #22304d; --text: #d6e2f2; --muted: #8ea2c0; --accent: #5b8def; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px -apple-system, system-ui, sans-serif; overscroll-behavior: none; }
+  #status { padding: 8px 16px; color: var(--muted); min-height: 1.4em; }
+  #views { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px; }
+  @media (max-width: 760px) { #views { grid-template-columns: 1fr; } }
+  figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+  figcaption { font-weight: 600; text-align: center; }
+  figcaption small { display: block; font-weight: 400; color: var(--muted); }
+  canvas { width: min(100%, 64vh); aspect-ratio: 1; display: block; background: #000; border-radius: 8px; touch-action: none; }
+  .stat { color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.3em; }
+  #controls { padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { font: 600 12px -apple-system, system-ui, sans-serif; color: var(--text); background: #1b2740; border: 1px solid #33507e;
+           border-radius: 5px; padding: 6px 12px; cursor: pointer; touch-action: manipulation; }
+  button:hover { background: #24365a; }
+  label.slider { display: flex; align-items: center; gap: 8px; }
+  label.slider output { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 13em; }
+  input[type=range] { width: 180px; accent-color: var(--accent); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin: 0; padding: 8px 12px 10px;
+             display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  legend { color: var(--muted); padding: 0 4px; }
+  fieldset label { display: flex; gap: 6px; align-items: baseline; }
+  fieldset label small { color: var(--muted); }
+  .radios { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+</style>
+</head>
+<body>
+  <div id="status"><span id="status-text">loading…</span></div>
+  <main id="views">
+    <figure>
+      <figcaption>Current <small id="capL">SlicerLive SDF field: blurred inside/outside mask, colour flooded across seams</small></figcaption>
+      <canvas id="gpuL" aria-label="current renderer"></canvas>
+      <div class="stat" id="statL"></div>
+    </figure>
+    <figure>
+      <figcaption>Slicer #9570 method <small id="capR">twicing distance, segment per point from shares, walls between segments</small></figcaption>
+      <canvas id="gpuR" aria-label="new renderer"></canvas>
+      <div class="stat" id="statR"></div>
+    </figure>
+  </main>
+  <section id="controls">
+    <div class="row">
+      <button id="paint">Paint stroke</button>
+      <button id="thinstroke">1-voxel stroke</button>
+      <button id="thinset">Thin test set</button>
+      <button id="poke">Poke sphere</button>
+      <button id="rand">Randomize opacity</button>
+      <button id="opaque">Reset look</button>
+      <button id="reset">Reset</button>
+    </div>
+    <div class="row">
+      <label class="slider">Opacity (all) <input id="opacity" type="range" min="0.05" max="1" step="0.01" value="1"><output id="opacityOut"></output></label>
+      <label class="slider">Smoothing σ <input id="sigma" type="range" min="0" max="2.5" step="0.05" value="1"><output id="sigmaOut"></output></label>
+    </div>
+    <div class="cols">
+      <fieldset>
+        <legend>Current renderer</legend>
+        <div class="radios" role="radiogroup" aria-label="current method">
+          <label><input type="radio" name="cur" value="outer" checked> SDF solid (outer)</label>
+          <label><input type="radio" name="cur" value="all"> SDF interfaces (all)</label>
+          <label><input type="radio" name="cur" value="gauss"> Gaussian surface</label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Slicer #9570 method</legend>
+        <div class="radios" role="radiogroup" aria-label="outer surface">
+          <span>Outer surface:</span>
+          <label><input type="radio" name="outer" value="twicing" checked> twicing (Slicer)</label>
+          <label><input type="radio" name="outer" value="blur"> plain blur</label>
+          <label><input type="radio" name="outer" value="mask"> blurred mask (current)</label>
+        </div>
+        <label><input type="checkbox" id="deepest" checked> Keep each structure's deepest voxel <small>— thin structures survive smoothing</small></label>
+        <label><input type="checkbox" id="gaps" checked> Fill gaps narrower than σ <small>— Slicer fills ⌊σ⌋-voxel gaps first</small></label>
+        <label><input type="checkbox" id="walls" checked> Walls between touching segments</label>
+        <label><input type="checkbox" id="thin" checked> Thin-segment rule <small>— one-voxel segments inside others keep their walls</small></label>
+        <label><input type="checkbox" id="both" checked> Both faces where see-through meets opaque <small>— off = Albula</small></label>
+        <label class="slider">Colour seam <input id="seam" type="range" min="0" max="4" step="0.25" value="1"><output id="seamOut"></output></label>
+      </fieldset>
+    </div>
+  </section>
+  <script type="module" src="segcompare.js"></script>
+</body>
+</html>

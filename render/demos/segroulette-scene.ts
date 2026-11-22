@@ -15,12 +15,12 @@ import { ImageField, type Field } from "../fields.ts";
 import { bakeColorizeRGBA } from "../bake.ts";
 import { createRoiWidget, type RoiWidget } from "./roi-widget.ts";
 import { EditableSegmentation } from "../../algorithms/editable-segmentation.ts";
-import { labelmapHasInternalBoundary, resampleIsotropic } from "../../algorithms/geom.ts";
+import { labelmapHasInternalBoundary, resampleToFit } from "../../algorithms/geom.ts";
 import { SegmentationLogic } from "../../logic/segmentation-logic.ts";
 
-// The 3D segmentation is ONE unified colorized signed-distance-field surface (algorithms/ + logic/):
-// every segment in a single labelmap → JFA-SDF → one SegmentField (crisp surface-model look, per-
-// segment colour + opacity, colour seams pre-blended). Replaces the old hack (per-segment iso fields
+// The 3D segmentation is ONE field for every segment (algorithms/ + logic/): the whole labelmap →
+// SegmentationLogic's label renderer (Slicer #9570 per-segment surfaces: each segment a closed surface
+// of its own colour + opacity, walls where segments touch, one-voxel structures kept). Replaces the old hack (per-segment iso fields
 // ≤12 segments, else an ugly colorized RGBA volume): one binding, any number of segments, one field
 // to ray-march. The JFA bake is capped to SDF_MAX_DIM per axis (the labelmap is downsampled for the
 // 3D SDF only; the 2D slice overlay stays full-res) so large IDC volumes don't blow GPU memory.
@@ -276,10 +276,10 @@ export function buildSegrouletteScene(
   };
   if (seg) makeOverlay(seg);
 
-  // 3D segmentation = ONE unified colorized signed-distance-field surface (algorithms/ + logic/): the
-  // whole labelmap (downsampled to the SDF cap) → JFA-SDF → a single SegmentField. Per-segment colour
-  // + opacity via the palette; visibility = opacity 0. Refined once (static scene). clippable:false so
-  // the ROI crops only the background VR, not the segmentation.
+  // 3D segmentation = ONE field for every segment (algorithms/ + logic/): the whole labelmap
+  // (downsampled to the SDF cap) → SegmentationLogic's label renderer. Per-segment colour + opacity via
+  // the palette (a palette write); visibility = opacity 0 (a re-bake). clippable:false so the ROI crops
+  // only the background VR, not the segmentation.
   let mode: "sdf" | "volume" = "volume";
   let segLogic: SegmentationLogic | undefined;
   let editable: EditableSegmentation | undefined;
@@ -287,18 +287,22 @@ export function buildSegrouletteScene(
   // logic, because a streaming load builds the SDF AFTER the user may have moved the control.
   let segSigma = 1.0;
   const buildSdf = (sg: SegLabelmap) => {
-    // ISOTROPIC resample (capacity-gated): thick-slice CTs must upsample the slice axis toward
-    // isotropic or a near-slice-parallel surface falls between slices and the SDF shell misses it →
-    // holes (user report: lung/liver tops vanish when rotated). sdfMaxVoxels caps memory so a weaker
-    // device coarsens instead of OOMing; `coarsened` → we surfaced fewer voxels than ideal.
-    const cap = resampleIsotropic(mergedLabels(sg), dims, ct.ijkToRAS, opts.sdfMaxDim ?? SDF_MAX_DIM, opts.sdfMaxVoxels);
+    // The image's own grid, downsampled only as far as the budget needs (never upsampled: the label
+    // renderer works on anisotropic grids, as Slicer does, and its smoothing rules are defined in the
+    // image's voxels — the SDF shell's isotropic upsampling of thick slices only fabricated stairs).
+    // sdfMaxVoxels caps memory so a weaker device coarsens instead of OOMing; `coarsened` → we
+    // surfaced fewer voxels than ideal.
+    const cap = resampleToFit(mergedLabels(sg), dims, ct.ijkToRAS, opts.sdfMaxDim ?? SDF_MAX_DIM, opts.sdfMaxVoxels);
     if (cap.coarsened) console.warn(`SEGRoulette: SDF grid coarsened to fit the device memory budget (${cap.dims.join("×")}, ${cap.vox.toFixed(2)}mm) — a remote render server would allow full resolution.`);
     editable = new EditableSegmentation(dev, cap.dims, { ijkToRAS: cap.ijkToRAS });
     // Real data often has EMBEDDED/adjacent labels (tumor in liver, cyst clusters): auto-pick the
     // multi-material interface field ("all") so internal label↔label boundaries surface too, else the
     // crisp outer shell for segments separated by background (ribs/vertebrae render identically).
     const boundaryMode = labelmapHasInternalBoundary(cap.lab, cap.dims) ? "all" : "outer";
-    segLogic = new SegmentationLogic(dev, editable, { renderMode: "sdf", opacity: 1.0, boundaryMode, sigmaVoxels: segSigma, refineDelayMs: opts.refineDelayMs });
+    // Smooth as Slicer does on the ORIGINAL grid (σ in voxels of its largest spacing, gaps filled in its
+    // voxels), not the finer isotropic resample: a thick-slice CT is smoothed across its slices.
+    const m = ct.ijkToRAS, sourceSpacingMm = [0, 1, 2].map((c) => Math.hypot(m[c], m[4 + c], m[8 + c])) as [number, number, number];
+    segLogic = new SegmentationLogic(dev, editable, { opacity: 1.0, boundaryMode, sigmaVoxels: segSigma, sourceSpacingMm, refineDelayMs: opts.refineDelayMs });
     for (const s of segments) { segLogic.setLabelColor(s.num, s.color); segLogic.setLabelOpacity(s.num, opacityOf(s.num)); }
     editable.loadLabelmap(cap.lab);   // fast bake
     segLogic.refineNow();             // static scene → high-quality bake now

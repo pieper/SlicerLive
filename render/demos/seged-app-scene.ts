@@ -14,7 +14,7 @@ import { ColorizeBaker } from "../bake.ts";
 import { EditableSegmentation } from "../../algorithms/editable-segmentation.ts";
 import { SegEditDriver } from "../../algorithms/seg-edit-driver.ts";
 import { uploadImage } from "../../algorithms/effects/growcut.ts";
-import { labelmapHasInternalBoundary, resampleIsotropic, type Vec3 } from "../../algorithms/geom.ts";
+import { labelmapHasInternalBoundary, resampleIsotropic, spacingFromIjkToRAS, type Vec3 } from "../../algorithms/geom.ts";
 import { SegmentationLogic } from "../../logic/segmentation-logic.ts";
 import { dice as diceLabel } from "../../algorithms/eval/degrade.ts";
 import { modalityLUT } from "./seged-lut.ts";
@@ -124,7 +124,7 @@ export function buildSegedScene(gpu: Gpu, format: GPUTextureFormat, ct: CTVolume
     imageTex,
   });
   const boundaryMode = labelmapHasInternalBoundary(lab0, dims) ? "all" : "outer";
-  const segLogic = new SegmentationLogic(dev, editable, { renderMode: "sdf", opacity: 1.0, boundaryMode });
+  const segLogic = new SegmentationLogic(dev, editable, { opacity: 1.0, boundaryMode, sourceSpacingMm: spacingFromIjkToRAS(ct.ijkToRAS) });
   for (const s of segments) { segLogic.setLabelColor(s.num, s.color); segLogic.setLabelOpacity(s.num, 1); }
 
   // 2D crisp overlay from the SAME master.

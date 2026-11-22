@@ -343,7 +343,7 @@ export async function buildSpineCompareScene(
     // noticeably softer (unsigned blurred distance, wider 1.5-voxel band); ?shell=all to compare.
     const outerShell = (shellOpts?.shell ?? "outer") === "outer";
     const logic = new SegmentationLogic(dev, editable, {
-      renderMode: "sdf", boundaryMode: outerShell ? "outer" : "all", opacity: 1, clippable: true,
+      boundaryMode: outerShell ? "outer" : "all", opacity: 1, clippable: true,
       sigmaVoxels: segSigma,
       bandMm: shellOpts?.bandVox !== undefined ? shellOpts.bandVox * cap.vox : undefined,
     });

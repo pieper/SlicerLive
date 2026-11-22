@@ -67,6 +67,54 @@ export function resampleIsotropic(
   return { lab: out, dims: cd, ijkToRAS: m, vox, coarsened };
 }
 
+/** Resample a labelmap (nearest) only as far DOWN as a budget needs, never up: each axis keeps its own
+ *  spacing unless it has more than `maxDim` voxels, and if the total is still over `maxVoxels`, the
+ *  FINEST axes are coarsened first, toward a common floor. A 0.6 × 0.6 × 5 mm CT of 512 × 512 × 51 at
+ *  maxDim 256 becomes 256 × 256 × 51 at 1.2 × 1.2 × 5 mm — the slices stay the slices.
+ *
+ *  For the label renderer (SegmentationLogic "label"), which follows Slicer and works on the image's own
+ *  anisotropic grid: its smoothing, gap filling and deepest-voxel rules are defined in that grid's
+ *  voxels. resampleIsotropic's upsampling of the slice axis (which the SDF shell needed) turns each thick
+ *  slice into a stack of identical thin ones, stairs those rules then treat as real. Same return shape
+ *  as resampleIsotropic; `vox` is the largest spacing of the result. */
+export function resampleToFit(
+  lab: ArrayLike<number>, dims: Vec3, ijkToRAS: number[], maxDim: number, maxVoxels = Infinity,
+): { lab: Uint32Array; dims: Vec3; ijkToRAS: number[]; vox: number; coarsened: boolean } {
+  const sp = spacingFromIjkToRAS(ijkToRAS);
+  const ext: Vec3 = [dims[0] * sp[0], dims[1] * sp[1], dims[2] * sp[2]];
+  // Target spacing per axis with a common floor V: never finer than the source, never over maxDim.
+  const size = (V: number): Vec3 => [0, 1, 2].map((a) =>
+    Math.min(dims[a], Math.max(1, Math.round(ext[a] / Math.max(sp[a], V, ext[a] / maxDim))))) as Vec3;
+  const total = (V: number) => { const c = size(V); return c[0] * c[1] * c[2]; };
+  let V = 0, coarsened = false;
+  if (total(0) > maxVoxels) {
+    let lo = 0, hi = Math.max(...ext);
+    for (let i = 0; i < 48; i++) { const mid = 0.5 * (lo + hi); if (total(mid) > maxVoxels) lo = mid; else hi = mid; }
+    V = hi; coarsened = true;
+  }
+  const cd = size(V);
+  const [nx, ny, nz] = dims, [cx, cy, cz] = cd;
+  const vox = Math.max(ext[0] / cx, ext[1] / cy, ext[2] / cz);
+  const out = new Uint32Array(cx * cy * cz);
+  if (cx === nx && cy === ny && cz === nz) {
+    for (let i = 0; i < out.length; i++) out[i] = lab[i];
+    return { lab: out, dims: [nx, ny, nz], ijkToRAS: ijkToRAS.slice(), vox, coarsened };
+  }
+  for (let z = 0; z < cz; z++) {
+    const sz = Math.min(nz - 1, Math.floor((z + 0.5) * nz / cz));
+    for (let y = 0; y < cy; y++) {
+      const sy = Math.min(ny - 1, Math.floor((y + 0.5) * ny / cy));
+      for (let x = 0; x < cx; x++) {
+        const sx = Math.min(nx - 1, Math.floor((x + 0.5) * nx / cx));
+        out[(z * cy + y) * cx + x] = lab[(sz * ny + sy) * nx + sx];
+      }
+    }
+  }
+  const r = [nx / cx, ny / cy, nz / cz], m = ijkToRAS.slice();
+  for (let row = 0; row < 3; row++) { m[row * 4] *= r[0]; m[row * 4 + 1] *= r[1]; m[row * 4 + 2] *= r[2]; }
+  return { lab: out, dims: cd, ijkToRAS: m, vox, coarsened };
+}
+
 /** Voxel spacing (mm) = the column norms of a row-major voxel-center→RAS matrix. */
 export function spacingFromIjkToRAS(ijkToRAS: ArrayLike<number>): Vec3 {
   const col = (c: number): number => Math.hypot(ijkToRAS[c], ijkToRAS[4 + c], ijkToRAS[8 + c]);

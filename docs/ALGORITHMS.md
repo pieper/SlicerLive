@@ -168,6 +168,25 @@ smooths the normal. Result: crisper than Gaussian (rim/green 0.36 vs 0.45) and t
 volumes will want a banded/edit-local JFA (or the Gaussian fast-proxy during an active stroke). The
 demo's **Render: SDF/Gaussian** button A/Bs the two live.
 
+**2026-11: the default is now `renderMode: "label"`** — `render/label-surface-bake.ts` +
+`render/label-surface-field.ts`, a WebGPU port of the per-segment surfaces of Slicer/Slicer#9570
+(`vtkSegmentationLabelmapSurfaceMapper`). Seeds sit on the voxel FACES (a true signed distance with its
+zero between voxels, not JfaSdfBaker's one-voxel dead zone), the surface is the zero set of that
+distance smoothed by **twicing** (2·G·f − G·G·f: one-voxel sheets and one-voxel gaps survive σ ≈ 1
+voxel; the deepest voxel of a structure is kept; gaps narrower than σ are filled), and colour/opacity
+are NOT baked: each voxel records its segment and, near a wall, the neighbour and a Gaussian share, so
+the shader draws each segment as its own closed surface, with walls where segments touch (both faces
+where a see-through one meets an opaque one) and an opacity change is a 1 KB palette write; only
+showing/hiding a segment re-bakes. ROI clip planes cut it with caps (`clippable`). 48 B/voxel vs
+JfaSdfBaker's 52; a bake ≈ 134 ms at 256³ (one-shot, no fast/refine split). Not carried over: per-
+segment volume shading (`setLabelShading` is ignored) and region-limited re-baking. `sdf` and
+`surface` remain selectable; `algorithms/demos/segcompare.html` shows label vs sdf side by side.
+Like Slicer it works on the image's own (anisotropic) grid: SEGRoulette/BIR now bake on
+`resampleToFit` (downsampled only as the budget needs, slices never upsampled — the isotropic upsample
+the SDF shell needed fabricated stairs that the smoothing, gap and deepest-voxel rules then took for
+real), σ is in voxels of the source image's largest spacing (`sourceSpacingMm`, Slicer's
+SmoothingFactor), and normals are differenced over one voxel per grid axis (no per-slice banding).
+
 ### Band-limited solid (2026-10-27) — what the smoothing control is for
 
 A labelmap is a **sampled indicator function**, so its voxel staircase is *aliasing*, not anatomy. The

@@ -102,7 +102,7 @@ export class SegEditDisplayableManager implements DisplayableManager {
       imageTex: this.opts.imageTexForSeeds,
       onUnhandled: (k) => this.opts.onEdit?.("unhandled:" + k),
     });
-    this.logic = new SegmentationLogic(this.dev, this.seg, { renderMode: "sdf", boundaryMode: "all", opacity: 1 });
+    this.logic = new SegmentationLogic(this.dev, this.seg, { boundaryMode: "all", opacity: 1 });
     this.overlayBaker = new ColorizeBaker(this.dev, this.seg.masterTexture(), dims);
     this.overlayTex = this.overlayBaker.output();
     scene.view?.setField("seged:" + this.segId, this.logic.field());
