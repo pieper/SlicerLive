@@ -21,6 +21,7 @@ import { mountSegmentCards } from "../segment-cards.ts";
 import { installChrome, type VizControl } from "./sl-chrome.ts";
 import { installIdcInfo } from "./idc-info.ts";
 import { createMosaic } from "./mosaic.ts";
+import { formatProgress, nextPaint, type Progress, subProgress } from "../progress.ts";
 import { loadManifest, loadSeries, ohifViewerURL, spinRandom } from "../vendor/idc_tools/index.js";
 import type { LoadResult, RouletteManifest, SeriesEntry } from "../vendor/idc_tools/types.js";
 import type { Vec3 } from "../mat4.ts";
@@ -212,9 +213,16 @@ async function main() {
   };
 
   const spinBtn = el("spin") as HTMLButtonElement;
-  // Load handlers: status text + the download mosaic (per-slice thumbnails as they stream in).
+  // ONE progress sink for the download, the SEG decode and the 3D build: the status line, the
+  // mosaic caption and its bar. The loader's fractions run to 0.95; the build takes the rest.
+  const showProgress = (p: Progress) => {
+    status(formatProgress(p));
+    mosaic.status(p.msg);
+    if (p.frac !== undefined) mosaic.progress(p.frac);
+  };
+  // Load handlers: progress + the download mosaic (per-slice thumbnails as they stream in).
   const handlers = {
-    onProgress: (p: { msg: string; frac?: number }) => { status(`${p.msg}${p.frac ? ` — ${Math.round(p.frac * 100)}%` : ""}`); mosaic.status(p.msg); },
+    onProgress: showProgress,
     onSliceCount: (n: number) => mosaic.setCount(n),
     onThumb: (n: number, w: number, h: number, rgba: ArrayBuffer) => mosaic.thumb(n, w, h, rgba),
   };
@@ -237,9 +245,16 @@ async function main() {
     try {
       const res: LoadResult = await pickAndLoad();
       lastEntry = res.entry as (SeriesEntry & Record<string, unknown>) | undefined;
-      status("baking segmentation surface…");
+      // The build below is synchronous: say what it is doing and let that PAINT first, or the page
+      // sits on the decoder's last message, looking hung, for the length of the build.
+      const nSeg = res.seg ? res.seg.colors.filter(([num]) => num !== 0).length : 0;
+      showProgress({ msg: nSeg ? `building the 3D view · ${nSeg} segment${nSeg === 1 ? "" : "s"}…` : "building the view…", frac: 0.96 });
+      await nextPaint();
       rs?.destroy();   // free the previous case's 3D-seg GPU resources before replacing
-      rs = buildSegrouletteScene(gpu, srgb, res.ct, res.seg, { sdfMaxDim: budget.sdfMaxDim(), sdfMaxVoxels: budget.sdfMaxVoxels(), refineDelayMs: budget.refineDelayMs() });
+      rs = buildSegrouletteScene(gpu, srgb, res.ct, res.seg, {
+        sdfMaxDim: budget.sdfMaxDim(), sdfMaxVoxels: budget.sdfMaxVoxels(), refineDelayMs: budget.refineDelayMs(),
+        onProgress: subProgress(showProgress, 0.97, 1, "3D surfaces: "),   // GPU bake stages as they finish
+      });
       // frame: slices at the Slicer default voxel-centre plane; camera fit to the volume
       sliceIx = new SliceInteractor({ ijkToRAS: rs.ijkToRAS, rasLo: rs.rasLo, rasHi: rs.rasHi });
       for (const p of planes) off[p.cell] = slicerDefaultOffset01(p.orient, rs.dims, rs.ijkToRAS, rs.rasLo, rs.rasHi);
@@ -251,9 +266,12 @@ async function main() {
       chrome.refresh();   // reset toggles / re-apply outline pref per case
       showMeta(res.entry, rs);
       const d3 = document.querySelector(".lab.d3");
-      if (d3) d3.textContent = rs.mode === "sdf" ? "3D · SDF surface" : "3D · volume";
+      if (d3) d3.textContent = rs.mode === "sdf" ? "3D · segment surfaces" : "3D · volume";
       segCards.setScene(res.ct, res.seg ?? null, rs.segments);
       resize();
+      // Up only once the surfaces exist on the GPU: until then the mosaic keeps reporting the bake.
+      // Capped, so a GPU that never answers cannot leave Spin disabled for good.
+      await Promise.race([rs.ready(), new Promise((r) => setTimeout(r, 20000))]);
       mosaic.done();   // scene is up → fade out the download mosaic
       status(`${res.entry?.col ?? "IDC"} · ${res.entry?.m ?? ""} · ${rs.segments.length} segment${rs.segments.length === 1 ? "" : "s"} · scroll a slice, drag 3D to orbit · Spin for another`);
     } catch (e) {

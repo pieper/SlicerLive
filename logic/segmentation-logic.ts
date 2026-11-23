@@ -31,6 +31,7 @@ import { JfaSdfBaker } from "../render/sdf-bake.ts";
 import { type Field, SegmentField } from "../render/fields.ts";
 import { LABEL_SURFACE_MAX_DIM, type LabelSurfaceBakeOpts, LabelSurfaceBaker } from "../render/label-surface-bake.ts";
 import { LabelSurfaceField } from "../render/label-surface-field.ts";
+import type { ProgressFn } from "../render/progress.ts";
 
 export type SegmentRenderMode = "label" | "sdf" | "surface";
 
@@ -68,6 +69,9 @@ export interface SegmentationLogicOpts {
   labelBake?: Partial<Omit<LabelSurfaceBakeOpts, "sigmaVoxels">>;
   /** label mode: walls, both faces, seam width. */
   labelRender?: Partial<LabelSurfaceRenderOpts>;
+  /** label mode: told as each bake's stages finish on the GPU ({msg, frac}; see LabelSurfaceBaker.bake).
+   *  Also settable later as `logic.onProgress` — e.g. listen for the first bake only. */
+  onProgress?: ProgressFn;
 }
 
 function invertAffine(m: number[]): number[] {
@@ -98,6 +102,9 @@ export class SegmentationLogic {
   private bakePending = false;                 // label: a bake is queued for the end of this task
   /** label mode: GPU time of the last bake, ms (to queue completion; 0 until the first one lands). */
   lastBakeMs = 0;
+  /** label mode: progress of each bake as the GPU works through it (undefined = no reports). */
+  onProgress?: ProgressFn;
+  private bakeDone: Promise<void> = Promise.resolve();   // GPU completion of the latest bake
   private sdf?: JfaSdfBaker;                   // sdf path
   private baker?: ColorizeBaker;               // surface path
   private presenceTex?: GPUTexture;
@@ -131,20 +138,20 @@ export class SegmentationLogic {
     this.clippable = opts.clippable ?? false;
     this.regionReflood = opts.regionReflood ?? false;
     this.lsRender = { ...this.lsRender, ...opts.labelRender };
+    this.onProgress = opts.onProgress;
 
     if (this.renderMode === "label") {
       this.lsb = new LabelSurfaceBaker(device, seg.masterTexture(), seg.dims, seg.ijkToRAS,
         { ...opts.labelBake, sigmaVoxels: this.sigma, sourceSpacingMm: opts.sourceSpacingMm });
       this.setLabelColor(1, opts.color ?? [0.30, 0.85, 0.55]);
-      this.bakeLabels();
+      // The first bake waits for the end of the task like an edit does: a caller nearly always loads
+      // its labelmap (and colours) next, and baking the empty grid first only queued a second full
+      // bake on the GPU ahead of the one that matters.
+      this.labelsDirty = true;
+      this.scheduleLabelBake();
       // Edits arrive in bursts (a test set writes several features, a stroke several segments in one
       // task): bake once at the end of the task, not once per edit.
-      this.unsubDirty = seg.onDirty(() => {
-        this.labelsDirty = true;
-        if (this.bakePending) return;
-        this.bakePending = true;
-        queueMicrotask(() => { this.bakePending = false; if (this.labelsDirty) { this.bakeLabels(); this.notify(); } });
-      });
+      this.unsubDirty = seg.onDirty(() => { this.labelsDirty = true; this.scheduleLabelBake(); });
       return;
     }
     this.setLabelColor(1, opts.color ?? [0.30, 0.85, 0.55]);   // single-label convenience default
@@ -166,13 +173,29 @@ export class SegmentationLogic {
 
   private notify() { for (const cb of this.redrawCbs) cb(); }
 
+  /** label: bake at the end of this task (coalesces a burst of edits into one bake). */
+  private scheduleLabelBake() {
+    if (this.bakePending) return;
+    this.bakePending = true;
+    queueMicrotask(() => { this.bakePending = false; if (this.labelsDirty) { this.bakeLabels(); this.notify(); } });
+  }
+
   /** label: one full bake (palette included), timed to queue completion. */
   private bakeLabels() {
     const t0 = performance.now();
-    this.lsb!.bake();
+    this.bakeDone = this.lsb!.bake(this.onProgress);
     this.visibilityDirty = false;
     this.labelsDirty = false;
-    this.device.queue.onSubmittedWorkDone().then(() => { this.lastBakeMs = performance.now() - t0; });
+    this.bakeDone.then(() => { this.lastBakeMs = performance.now() - t0; });
+  }
+
+  /** Resolves when the GPU has finished the latest bake — including one still queued for the end
+   *  of this task — i.e. when field() shows the current labelmap. For a loader that wants to say
+   *  "ready" when the surfaces are actually there, not when their work was merely submitted. */
+  async ready(): Promise<void> {
+    await Promise.resolve();   // a bake scheduled for the end of this task has started by now
+    if (!this.lsb) return this.device.queue.onSubmittedWorkDone();
+    return this.bakeDone;
   }
 
   /** Assign a display colour to a label id (0..255). Keeps the current opacity (defaults to 1 =

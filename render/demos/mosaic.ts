@@ -14,6 +14,9 @@ export interface Mosaic {
   setCount(count: number): void;
   thumb(n: number, w: number, h: number, rgba: ArrayBuffer): void;
   status(msg: string): void;
+  /** Move the progress bar (0..1). It only ever moves forward within a load — stages that report
+   *  on their own scales cannot make it jump back — and stays hidden until the first call. */
+  progress(frac: number): void;
   /** Show one full-size slice in place of the tile grid: a real image early, instead of only
    *  a mosaic of 64px thumbs, while the rest of the series downloads. */
   preview(w: number, h: number, rgba: ArrayBuffer): void;
@@ -75,7 +78,17 @@ export function createMosaic(host: HTMLElement, opts: MosaicOpts = {}): Mosaic {
       "font:600 12px ui-monospace,Menlo,monospace;color:#9fe9ff;text-shadow:0 0 5px #000,0 0 5px #000;" +
       "background:rgba(5,8,14,.55);padding:2px 10px;border-radius:6px;pointer-events:none;white-space:nowrap;"
     : "font:600 12px ui-monospace,Menlo,monospace;color:#9fe9ff;text-shadow:0 0 4px #000;";
-  wrap.appendChild(preview_); wrap.appendChild(canvas); wrap.appendChild(cap);
+  // Progress bar: under the caption over the views; a hairline along the bottom edge of the strip.
+  const bar = document.createElement("div");
+  bar.style.cssText = (strip
+    ? "position:absolute;left:0;right:0;bottom:0;height:3px;z-index:1;pointer-events:none;"
+    : "width:min(52vmin,440px);height:4px;border-radius:2px;overflow:hidden;") +
+    "background:rgba(159,233,255,.14);visibility:hidden;";
+  const fill = document.createElement("div");
+  fill.style.cssText = "height:100%;width:0%;background:#9fe9ff;box-shadow:0 0 6px rgba(159,233,255,.6);transition:width 160ms linear;";
+  bar.appendChild(fill);
+  let barFrac = 0;
+  wrap.appendChild(preview_); wrap.appendChild(canvas); wrap.appendChild(cap); wrap.appendChild(bar);
   if (!strip) {
     const hostPos = getComputedStyle(host).position;
     if (hostPos === "static") host.style.position = "relative";
@@ -148,6 +161,12 @@ export function createMosaic(host: HTMLElement, opts: MosaicOpts = {}): Mosaic {
       cap.textContent = `streaming ${filled}${count ? " / " + count : ""} slices…`;
     },
     status(msg) { cap.textContent = msg; },
+    progress(frac) {
+      if (!Number.isFinite(frac)) return;
+      barFrac = Math.max(barFrac, Math.min(1, Math.max(0, frac)));
+      bar.style.visibility = "visible";
+      fill.style.width = `${(barFrac * 100).toFixed(1)}%`;
+    },
     preview(w, h, rgba) {
       preview_.width = w;
       preview_.height = h;
@@ -161,6 +180,7 @@ export function createMosaic(host: HTMLElement, opts: MosaicOpts = {}): Mosaic {
       preview_.remove();
       canvas.remove();
       cap.remove();
+      bar.remove();
       const card = document.createElement("div");
       card.style.cssText = "max-width:min(560px,86vw);padding:16px 18px;border-radius:12px;" +
         "background:rgba(18,10,12,.92);border:1px solid rgba(255,107,116,.5);color:#ffd9dc;" +
@@ -213,6 +233,7 @@ export function createMosaic(host: HTMLElement, opts: MosaicOpts = {}): Mosaic {
     },
     reset() {
       filled = 0; count = 0; laidOut = false;
+      barFrac = 0; fill.style.width = "0%"; bar.style.visibility = "hidden";
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       preview_.style.display = "none";
       canvas.style.cssText = (strip ? "max-height:100%;max-width:62vw;" : TILES_FULL) + TILES_CSS;

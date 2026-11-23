@@ -35,6 +35,7 @@
 
 import { transpose4, type Vec3 } from "./mat4.ts";
 import { gaussHalfKernel } from "./sdf-bake.ts";
+import type { ProgressFn } from "./progress.ts";
 
 export type OuterSurfaceMode = "twicing" | "blur" | "mask";
 
@@ -640,9 +641,15 @@ export class LabelSurfaceBaker {
     }
   }
 
-  /** The whole pipeline, in one submit: mask → face seeds → jump flood → distance → smoothing →
-   *  surface → segments → shares → thin rule → wall blocks. Uploads the palette first. */
-  bake() {
+  /** The whole pipeline: mask → face seeds → jump flood → distance → smoothing → surface →
+   *  segments → shares → thin rule → wall blocks. Uploads the palette first. Resolves when the GPU
+   *  has finished it.
+   *
+   *  With `onProgress` the four stages go to the queue as four submits, and each one reports as
+   *  the GPU FINISHES it — progress of the work itself, not of its encoding, which is instant. The
+   *  message names the stage now running; `frac` is the share of the passes already done. Without
+   *  a listener it is one submit, as before. */
+  bake(onProgress?: ProgressFn): Promise<void> {
     this.flushPalette();
     const smm = this.sigmaMm();
     const outer = this.opts.outer;
@@ -652,16 +659,34 @@ export class LabelSurfaceBaker {
     this.steps.forEach((s, i) => this.writeU(this.jfaUni[i], s, mode));
     if (smoothed) this.writeBlurUniforms();
 
-    const enc = this.dev.createCommandEncoder({ label: "label surface bake" });
+    // Pass counts per stage, for the fractions: the jump flood dominates (log2 of the grid).
+    const blurs = !smoothed ? 0 : outer === "twicing" ? 6 : 3;
+    const stagePasses = [2, this.steps.length + 1, blurs + 1, 4];
+    const total = stagePasses.reduce((a, b) => a + b, 0);
+    const STAGES = ["finding segment boundaries", "measuring distances", smoothed ? "smoothing surfaces" : "shaping surfaces", "separating segments"];
+    let enc = this.dev.createCommandEncoder({ label: "label surface bake" });
+    let stage = 0, passesDone = 0;
+    onProgress?.({ msg: STAGES[0], frac: 0 });
+    const endStage = () => {
+      if (!onProgress) return;
+      this.dev.queue.submit([enc.finish()]);
+      passesDone += stagePasses[stage++];
+      const p = stage < STAGES.length ? { msg: STAGES[stage], frac: passesDone / total } : { msg: "surfaces ready", frac: 1 };
+      this.dev.queue.onSubmittedWorkDone().then(() => onProgress(p));
+      enc = this.dev.createCommandEncoder({ label: "label surface bake" });
+    };
+
     const D = this.dims;
     this.pass(enc, "mask", [this.labelTex, this.palTex, this.mask, this.uni], D);
     this.pass(enc, "seed", [this.mask, this.seed[0], this.uni], D);
+    endStage();
     let src = 0;
     this.steps.forEach((_, i) => {
       this.pass(enc, "jfa", [this.seed[src], this.seed[src ^ 1], this.jfaUni[i]], D);
       src ^= 1;
     });
     this.pass(enc, "final", [this.seed[src], this.mask, this.dist, this.g2, this.uni], D);   // g2 = the indicator
+    endStage();
     let g1: GPUTexture = this.dist, g2: GPUTexture = this.dist;
     if (outer === "mask") {
       g1 = this.g2;
@@ -671,13 +696,16 @@ export class LabelSurfaceBaker {
       if (outer === "twicing") { this.blur(enc, this.g1, this.g2); g2 = this.g2; }
     }
     this.pass(enc, "combine", [this.dist, g1, g2, this.surf, this.uni], D);
+    endStage();
     // The mask is done with: the segments go into it (reading the flood's nearest faces, seed[src]);
     // then the seeds are done with too, and the raw shares go into seed 0.
     this.pass(enc, "segment", [this.labelTex, this.palTex, this.mask, this.uni, this.seed[src]], D);
     this.pass(enc, "interface", [this.mask, this.seed[0], this.uni], D);
     this.pass(enc, "thin", [this.labelTex, this.palTex, this.mask, this.seed[0], this.ifB, this.uni], D);
     this.pass(enc, "block", [this.ifB, this.block, this.uni], this.blockDims);
-    this.dev.queue.submit([enc.finish()]);
+    if (onProgress) endStage();
+    else this.dev.queue.submit([enc.finish()]);
+    return this.dev.queue.onSubmittedWorkDone();
   }
 
   /** Read the surface texture back: s = the surface function (negative inside), d = the sharp signed

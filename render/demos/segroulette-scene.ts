@@ -17,6 +17,7 @@ import { createRoiWidget, type RoiWidget } from "./roi-widget.ts";
 import { EditableSegmentation } from "../../algorithms/editable-segmentation.ts";
 import { labelmapHasInternalBoundary, resampleToFit } from "../../algorithms/geom.ts";
 import { SegmentationLogic } from "../../logic/segmentation-logic.ts";
+import type { ProgressFn } from "../progress.ts";
 
 // The 3D segmentation is ONE field for every segment (algorithms/ + logic/): the whole labelmap →
 // SegmentationLogic's label renderer (Slicer #9570 per-segment surfaces: each segment a closed surface
@@ -125,6 +126,9 @@ export interface SegrouletteScene {
    *  the scene from the geometry alone, so the SEG arrives later (often while image slices are
    *  still coming in). Builds the 2D overlay and the 3D SDF, and flips `hasSeg`/`segments`. */
   attachSegmentation(seg: SegLabelmap): void;
+  /** Resolves when the GPU has finished baking the 3D segment surfaces (at once with no SEG) —
+   *  the moment a loader can truthfully say the scene is ready, not merely submitted. */
+  ready(): Promise<void>;
   /** Free the 3D segmentation GPU resources (call before dropping a scene on Spin). */
   destroy(): void;
 }
@@ -135,7 +139,11 @@ export function buildSegrouletteScene(
   format: GPUTextureFormat,
   ct: CTVolume,
   seg?: SegLabelmap,
-  opts: { sdfMaxDim?: number; sdfMaxVoxels?: number; refineDelayMs?: number } = {},
+  opts: {
+    sdfMaxDim?: number; sdfMaxVoxels?: number; refineDelayMs?: number;
+    /** Progress of the 3D surface bake as the GPU works through it (the first bake only). */
+    onProgress?: ProgressFn;
+  } = {},
 ): SegrouletteScene {
   const dev = gpu.device;
   const dims = ct.dims;
@@ -189,12 +197,16 @@ export function buildSegrouletteScene(
     palette.fill(0);
     const total = dims[0] * dims[1] * dims[2];
     const stack = layersOf(sg);
+    // Every segment's voxel count in ONE pass over the stack. Counting each segment with its own
+    // scan was O(segments x voxels) — 1.2 G reads for a 68-segment TotalSegmentator SEG, seconds
+    // of frozen page after the download, and the longest silent step of the whole load.
+    const counts = new Uint32Array(256);
+    for (const lay of stack) for (let i = 0; i < lay.length; i++) counts[lay[i]]++;
     for (const [num, r, g, b] of sg.colors) {
       if (num === 0 || (r === 0 && g === 0 && b === 0)) continue;   // background / unlabeled
       // Across the WHOLE stack: an overlapped segment lives in an upper layer, and counting only
       // layer 0 would call it empty and drop it from the scene entirely.
-      let n = 0;
-      for (const lay of stack) for (let i = 0; i < lay.length; i++) if (lay[i] === num) n++;
+      const n = num < 256 ? counts[num] : 0;
       if (!n || n > total * 0.6) continue;                          // empty, or covers most of the grid
       if (num < 256) { palette[num * 4] = r; palette[num * 4 + 1] = g; palette[num * 4 + 2] = b; palette[num * 4 + 3] = 1; }
       segments.push({ num, name: sg.names[num] ?? `Segment ${num}`, color: [r, g, b], voxels: n });
@@ -302,10 +314,11 @@ export function buildSegrouletteScene(
     // Smooth as Slicer does on the ORIGINAL grid (σ in voxels of its largest spacing, gaps filled in its
     // voxels), not the finer isotropic resample: a thick-slice CT is smoothed across its slices.
     const m = ct.ijkToRAS, sourceSpacingMm = [0, 1, 2].map((c) => Math.hypot(m[c], m[4 + c], m[8 + c])) as [number, number, number];
-    segLogic = new SegmentationLogic(dev, editable, { opacity: 1.0, boundaryMode, sigmaVoxels: segSigma, sourceSpacingMm, refineDelayMs: opts.refineDelayMs });
+    segLogic = new SegmentationLogic(dev, editable, { opacity: 1.0, boundaryMode, sigmaVoxels: segSigma, sourceSpacingMm, refineDelayMs: opts.refineDelayMs, onProgress: opts.onProgress });
     for (const s of segments) { segLogic.setLabelColor(s.num, s.color); segLogic.setLabelOpacity(s.num, opacityOf(s.num)); }
     editable.loadLabelmap(cap.lab);   // fast bake
     segLogic.refineNow();             // static scene → high-quality bake now
+    segLogic.onProgress = undefined;  // that bake reports; a later toggle's re-bake is not a load
     mode = "sdf";
   };
   if (seg && segments.length > 0) buildSdf(seg);
@@ -443,6 +456,7 @@ export function buildSegrouletteScene(
     roiVisible: () => roiVisible,
     setExtraFields(fields: Field[]) { extraFields = fields; rebuild(); },
     reclip() { if (roiEnabled) scene.setClipBox(roi.lo(), roi.hi()); else scene.clearClip(); scene.syncUniforms(); },
+    ready() { return segLogic?.ready() ?? Promise.resolve(); },
     destroy() { segLogic?.destroy(); editable?.destroy(); },
   };
 }
