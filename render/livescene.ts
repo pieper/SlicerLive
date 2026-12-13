@@ -161,9 +161,25 @@ export class LiveScene {
     return () => { this.changeSubs.delete(cb); };
   }
 
+  // A subscriber may itself write (a logic that derives one node from another, e.g.
+  // logic/sequences.ts). Those nested changes are queued and delivered after the change that
+  // caused them has reached EVERY subscriber, so the feed is in causal order for all of them —
+  // LiveSync and a recorder see the cause before its consequences. The model itself is already
+  // updated when write() returns; only the notification is ordered.
+  private feedQueue: Change[] = [];
+  private feeding = false;
   private feed(c: Change): void {
-    for (const cb of this.changeSubs) {
-      try { cb(c); } catch { /* a subscriber must never break the feed */ }
+    this.feedQueue.push(c);
+    if (this.feeding) return;
+    this.feeding = true;
+    try {
+      for (let next = this.feedQueue.shift(); next; next = this.feedQueue.shift()) {
+        for (const cb of this.changeSubs) {
+          try { cb(next); } catch { /* a subscriber must never break the feed */ }
+        }
+      }
+    } finally {
+      this.feeding = false;
     }
   }
 

@@ -101,3 +101,17 @@ Deno.test("receiveEvent CameraModified: merges the pose into the node (model sta
   eq(changes.at(-1)!.origin, "remote", "live camera change feeds as remote");
   eq(changes.at(-1)!.type, "camera", "feed carries the camera type");
 });
+
+Deno.test("feed: a subscriber's own writes are delivered after the change that caused them", () => {
+  const { scene } = fresh();
+  scene.nodes.set("vol2", { type: "image", id: "vol2", visible: true });
+  // subscribed FIRST, and writes from inside the callback (a derived-state logic)
+  scene.subscribe((c) => {
+    if (c.id === "vol1") scene.write({ op: "patch", id: "vol2", path: "#/visible", value: c.node!.visible });
+  });
+  const later: string[] = [];
+  scene.subscribe((c) => later.push(c.id));
+  scene.write({ op: "patch", id: "vol1", path: "#/visible", value: false });
+  eq(scene.nodes.get("vol2")!.visible, false, "the nested write is applied by the time write() returns");
+  eq(later, ["vol1", "vol2"], "a later subscriber sees cause before consequence");
+});

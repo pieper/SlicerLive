@@ -147,13 +147,28 @@ sequenceBrowser -> vtkMRMLSequenceBrowserNode
 ```
 
 Sequence node payload: `indexName`, `indexUnit`, `indexType` (`"numeric"|"text"`),
-`numericIndexValueTolerance`, and `items: [{ index: string, node: <nodeId> }]` — item nodes
-referencing blobs on the existing content-addressed blob channel, so the K frames of a cine
-are K blobs and an incremental update touches one.
+`numericIndexValueTolerance`, and `items: [{ index: string, node: { type, ...content } }]` —
+item nodes referencing blobs on the existing content-addressed blob channel, so the K frames
+of a cine are K blobs and an incremental update touches one.
 
-Browser payload: ordered `sequences: [{ sequence, proxy, playback, recording, saveChanges,
-missingItemMode }]` (index 0 = master), plus `selectedItemNumber`, `playbackActive`,
-`playbackRateFps`, `playbackLooped`, `playbackItemSkippingEnabled`.
+The data node is held **inline** in its item, not as the id of a scene node (an earlier draft
+of this section said `node: <nodeId>`). That is Slicer's own structure: a sequence keeps its
+data nodes in a private scene, where they are not addressable from the main scene, have no
+node references, and may reuse an id the main scene also uses. An inline node is a node
+document without identity — `type` plus content fields, no `id`, `name` or `refs`.
+
+Browser payload: ordered `sequences: [{ sequence, proxy, playback, recording,
+overwriteProxyName, saveChanges, missingItemMode }]` (index 0 = master), plus
+`selectedItemNumber`, `playbackActive`, `playbackRateFps`, `playbackLooped`,
+`playbackItemSkippingEnabled`, `recordingActive`, `indexDisplayMode`.
+
+**Implemented** (schema: `mrson/schema/mrson-core.schema.json`; logic:
+[logic/sequences.ts](../logic/sequences.ts)). `SequencesLogic` is the port of
+`vtkSlicerSequencesLogic`: it subscribes to the LiveScene `_changes` feed and, when a browser
+or one of its sequences changes, writes the content of the selected item into each proxy node
+as ordinary `patch` ops. Its behaviour is checked against Slicer's own answers, captured by
+`mrson/fixtures/capture_sequences.py`. This is the scene-level path and works for any node
+type; the resident-texture player of §4 stays the fast path for volume cine.
 
 This keeps the existing scene-op machinery intact: scrubbing is a single
 `#/selectedItemNumber` op, which is exactly the kind of tiny bidirectional op the LiveSync
@@ -388,6 +403,8 @@ sequence node, and let the browser stay zarr-only.
 ## 7. M2 work items
 
 1. `sequence` / `sequenceBrowser` mrson node types + Python serializer functions (§3).
+   **Done**, together with the scene-level logic (`logic/sequences.ts`). Not yet: the live
+   (`mrson_live.py`) event path for the two node types, and recording.
 2. `SequenceBrowser` controller in TS: string index values, numeric/text compare with
    tolerance, `selectedItemNumber`, `setSelectedItemByIndexValue`, `selectNextItem` with
    looping, and the wall-clock `floor(elapsed*fps + 0.5)` advance (§2.3).

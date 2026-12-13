@@ -1,0 +1,367 @@
+{
+ "mrson": 0,
+ "blobBase": "blobs/",
+ "nodes": {
+  "vtkMRMLMarkupsFiducialNode1": {
+   "type": "markup",
+   "id": "vtkMRMLMarkupsFiducialNode1",
+   "name": "F",
+   "frame": "RAS",
+   "markupType": "fiducial",
+   "controlPoints": [
+    {
+     "label": "-1",
+     "position": [
+      1.0,
+      2.0,
+      3.0
+     ],
+     "selected": true
+    }
+   ],
+   "locked": false,
+   "refs": {
+    "display": [
+     "vtkMRMLMarkupsFiducialDisplayNode1"
+    ]
+   },
+   "source": {
+    "mrmlClass": "vtkMRMLMarkupsFiducialNode"
+   },
+   "color": [
+    1.0,
+    0.5000076293945312,
+    0.5000076293945312,
+    1.0
+   ],
+   "visible": true,
+   "glyphScale": 3.0,
+   "textScale": 3.0
+  },
+  "vtkMRMLMarkupsFiducialDisplayNode1": {
+   "id": "vtkMRMLMarkupsFiducialDisplayNode1",
+   "name": "MarkupsFiducialDisplay",
+   "frame": "RAS",
+   "visible": true,
+   "viewRefs": [],
+   "refs": {},
+   "source": {
+    "mrmlClass": "vtkMRMLMarkupsFiducialDisplayNode"
+   },
+   "type": "modelDisplay",
+   "color": [
+    0.4000000059604645,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "opacity": 1.0
+  },
+  "vtkMRMLLinearTransformNode4": {
+   "type": "transform",
+   "id": "vtkMRMLLinearTransformNode4",
+   "name": "T",
+   "frame": "RAS",
+   "transformType": "linear",
+   "toParent": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "toWorld": [
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "refs": {},
+   "source": {
+    "mrmlClass": "vtkMRMLLinearTransformNode"
+   }
+  },
+  "vtkMRMLSequenceNode1": {
+   "type": "sequence",
+   "id": "vtkMRMLSequenceNode1",
+   "name": "T",
+   "indexName": "time",
+   "indexUnit": "s",
+   "indexType": "numeric",
+   "numericIndexValueTolerance": 0.001,
+   "items": [
+    {
+     "index": "0",
+     "node": {
+      "type": "transform",
+      "transformType": "linear",
+      "toParent": [
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "source": {
+       "mrmlClass": "vtkMRMLLinearTransformNode"
+      }
+     }
+    },
+    {
+     "index": "0.5",
+     "node": {
+      "type": "transform",
+      "transformType": "linear",
+      "toParent": [
+       1.0,
+       0.0,
+       0.0,
+       5.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "source": {
+       "mrmlClass": "vtkMRMLLinearTransformNode"
+      }
+     }
+    },
+    {
+     "index": "1",
+     "node": {
+      "type": "transform",
+      "transformType": "linear",
+      "toParent": [
+       1.0,
+       0.0,
+       0.0,
+       10.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "source": {
+       "mrmlClass": "vtkMRMLLinearTransformNode"
+      }
+     }
+    },
+    {
+     "index": "1.5",
+     "node": {
+      "type": "transform",
+      "transformType": "linear",
+      "toParent": [
+       1.0,
+       0.0,
+       0.0,
+       15.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "source": {
+       "mrmlClass": "vtkMRMLLinearTransformNode"
+      }
+     }
+    },
+    {
+     "index": "2",
+     "node": {
+      "type": "transform",
+      "transformType": "linear",
+      "toParent": [
+       1.0,
+       0.0,
+       0.0,
+       20.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "source": {
+       "mrmlClass": "vtkMRMLLinearTransformNode"
+      }
+     }
+    }
+   ],
+   "refs": {},
+   "source": {
+    "mrmlClass": "vtkMRMLSequenceNode"
+   }
+  },
+  "vtkMRMLSequenceNode2": {
+   "type": "sequence",
+   "id": "vtkMRMLSequenceNode2",
+   "name": "F",
+   "indexName": "time",
+   "indexUnit": "s",
+   "indexType": "numeric",
+   "numericIndexValueTolerance": 0.001,
+   "items": [
+    {
+     "index": "0",
+     "node": {
+      "type": "markup",
+      "markupType": "fiducial",
+      "controlPoints": [
+       {
+        "label": "-1",
+        "position": [
+         1.0,
+         2.0,
+         3.0
+        ],
+        "selected": true
+       }
+      ],
+      "locked": false,
+      "source": {
+       "mrmlClass": "vtkMRMLMarkupsFiducialNode"
+      }
+     }
+    },
+    {
+     "index": "1",
+     "node": {
+      "type": "markup",
+      "markupType": "fiducial",
+      "controlPoints": [
+       {
+        "label": "-1",
+        "position": [
+         4.0,
+         5.0,
+         6.0
+        ],
+        "selected": true
+       },
+       {
+        "label": "-2",
+        "position": [
+         7.0,
+         8.0,
+         9.0
+        ],
+        "selected": true
+       }
+      ],
+      "locked": false,
+      "source": {
+       "mrmlClass": "vtkMRMLMarkupsFiducialNode"
+      }
+     }
+    }
+   ],
+   "refs": {},
+   "source": {
+    "mrmlClass": "vtkMRMLSequenceNode"
+   }
+  },
+  "vtkMRMLSequenceBrowserNode1": {
+   "type": "sequenceBrowser",
+   "id": "vtkMRMLSequenceBrowserNode1",
+   "name": "Browser",
+   "sequences": [
+    {
+     "sequence": "vtkMRMLSequenceNode1",
+     "proxy": "vtkMRMLLinearTransformNode4",
+     "playback": true,
+     "recording": false,
+     "overwriteProxyName": false,
+     "saveChanges": false,
+     "missingItemMode": "createFromPrevious"
+    },
+    {
+     "sequence": "vtkMRMLSequenceNode2",
+     "proxy": "vtkMRMLMarkupsFiducialNode1",
+     "playback": true,
+     "recording": false,
+     "overwriteProxyName": false,
+     "saveChanges": false,
+     "missingItemMode": "createFromPrevious"
+    }
+   ],
+   "selectedItemNumber": 0,
+   "playbackActive": false,
+   "playbackRateFps": 10.0,
+   "playbackLooped": true,
+   "playbackItemSkippingEnabled": true,
+   "recordingActive": false,
+   "indexDisplayMode": "indexValue",
+   "refs": {},
+   "source": {
+    "mrmlClass": "vtkMRMLSequenceBrowserNode"
+   }
+  }
+ }
+}

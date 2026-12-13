@@ -10,10 +10,17 @@
 //   - Playback advances on WALL CLOCK with frame dropping — floor(elapsed*fps + 0.5) — not
 //     by counting rendered frames. Slicer polls this at 50 Hz; we call it from rAF.
 //
+// This file is the RENDER-SIDE player for frames that are resident GPU resources (cine). The
+// scene-level feature — `sequence` / `sequenceBrowser` nodes and the logic that updates proxy
+// nodes — is logic/sequences.ts; the index and selection arithmetic here delegates to it so
+// there is one implementation.
+//
 // Deliberate divergence: Slicer's `saveChanges` defaults false, which selects the *deep
 // copy* path (deepCopy = !saveChanges) and makes the default the slow one. There is no
 // reason to inherit that polarity, so here proxying is always by reference and write-back
 // is an explicit opt-in.
+
+import { insertPosition, itemNumberFromIndexValue, nextItemNumber } from "../logic/sequences.ts";
 
 export type IndexType = "numeric" | "text";
 
@@ -48,11 +55,7 @@ export class Sequence<T> {
 
   /** Numeric indices insert in sorted position; text indices append (insertion order). */
   private insertPosition(index: string): number {
-    if (this.indexType !== "numeric") return this.items.length;
-    const v = parseFloat(index);
-    let i = 0;
-    while (i < this.items.length && parseFloat(this.items[i].index) < v) i++;
-    return i;
+    return insertPosition(this.items, index, this);
   }
 
   setDataNodeAtValue(data: T, index: string): void {
@@ -67,26 +70,10 @@ export class Sequence<T> {
   }
 
   /** -1 if not found. Non-exact numeric lookup returns the item just BEFORE the value
-   *  (clamped to the ends), matching vtkMRMLSequenceNode::GetItemNumberFromIndexValue. */
+   *  (clamped to the ends), matching vtkMRMLSequenceNode::GetItemNumberFromIndexValue. The
+   *  arithmetic is the one in logic/sequences.ts, which is checked against Slicer itself. */
   getItemNumberFromIndexValue(index: string, exactMatchRequired = true): number {
-    if (this.indexType !== "numeric") {
-      const i = this.items.findIndex((it) => it.index === index);
-      return i;
-    }
-    const v = parseFloat(index);
-    const tol = this.numericIndexValueTolerance;
-    for (let i = 0; i < this.items.length; i++) {
-      if (Math.abs(parseFloat(this.items[i].index) - v) <= tol) return i;
-    }
-    if (exactMatchRequired) return -1;
-    if (!this.items.length) return -1;
-    if (v <= parseFloat(this.items[0].index)) return 0;
-    if (v >= parseFloat(this.items[this.items.length - 1].index)) return this.items.length - 1;
-    let best = 0;
-    for (let i = 0; i < this.items.length; i++) {
-      if (parseFloat(this.items[i].index) <= v) best = i; else break;
-    }
-    return best;
+    return itemNumberFromIndexValue(this.items, index, this, exactMatchRequired);
   }
 }
 
@@ -153,14 +140,10 @@ export class SequenceBrowser<T> {
 
   /** Mirrors SelectNextItem: wraps when looped, otherwise stops playback and rewinds. */
   selectNextItem(increment = 1): void {
-    const n = this.numberOfItems;
-    if (n <= 0) return;
-    let i = this.selectedItemNumber + increment;
-    if (i >= n || i < 0) {
-      if (this.playbackLooped) i = ((i % n) + n) % n;
-      else { this.playbackActive = false; i = increment >= 0 ? 0 : n - 1; }
-    }
-    this.setSelectedItemNumber(i);
+    const next = nextItemNumber(this.selectedItemNumber, this.numberOfItems, increment, this.playbackLooped);
+    if (next.selectedItemNumber < 0) return;
+    if (next.stopPlayback) this.playbackActive = false;
+    this.setSelectedItemNumber(next.selectedItemNumber);
   }
 
   /** Call once per rendered frame with a monotonic clock in seconds. Returns true if the

@@ -1,0 +1,3278 @@
+{
+ "slicer": "5.13.0-2026-10-21",
+ "revision": "35397",
+ "tIndex": [
+  "0",
+  "0.5",
+  "1",
+  "1.5",
+  "2"
+ ],
+ "fItems": {
+  "0": [
+   [
+    1.0,
+    2.0,
+    3.0
+   ]
+  ],
+  "1": [
+   [
+    4.0,
+    5.0,
+    6.0
+   ],
+   [
+    7.0,
+    8.0,
+    9.0
+   ]
+  ]
+ },
+ "order": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  1
+ ],
+ "ids": {
+  "T": "vtkMRMLSequenceNode1",
+  "F": "vtkMRMLSequenceNode2",
+  "browser": "vtkMRMLSequenceBrowserNode1",
+  "proxyT": "vtkMRMLLinearTransformNode4",
+  "proxyF": "vtkMRMLMarkupsFiducialNode1"
+ },
+ "lookup": [
+  {
+   "value": "0",
+   "exact": 0,
+   "before": 0
+  },
+  {
+   "value": "0.5",
+   "exact": 1,
+   "before": 1
+  },
+  {
+   "value": "0.5004",
+   "exact": 1,
+   "before": 1
+  },
+  {
+   "value": "0.5011",
+   "exact": -1,
+   "before": 1
+  },
+  {
+   "value": "0.4989",
+   "exact": -1,
+   "before": 0
+  },
+  {
+   "value": "0.75",
+   "exact": -1,
+   "before": 1
+  },
+  {
+   "value": "1",
+   "exact": 2,
+   "before": 2
+  },
+  {
+   "value": "1.0",
+   "exact": 2,
+   "before": 2
+  },
+  {
+   "value": "1.999",
+   "exact": 4,
+   "before": 4
+  },
+  {
+   "value": "2",
+   "exact": 4,
+   "before": 4
+  },
+  {
+   "value": "2.0005",
+   "exact": 4,
+   "before": 4
+  },
+  {
+   "value": "2.002",
+   "exact": -1,
+   "before": 4
+  },
+  {
+   "value": "3",
+   "exact": -1,
+   "before": 4
+  },
+  {
+   "value": "-0.0005",
+   "exact": 0,
+   "before": 0
+  },
+  {
+   "value": "-0.002",
+   "exact": -1,
+   "before": 0
+  },
+  {
+   "value": "-1",
+   "exact": -1,
+   "before": 0
+  },
+  {
+   "value": "abc",
+   "exact": 0,
+   "before": 0
+  },
+  {
+   "value": "",
+   "exact": 0,
+   "before": 0
+  }
+ ],
+ "insert": [
+  {
+   "value": "-1",
+   "index": [
+    "-1",
+    "0",
+    "0.5",
+    "1",
+    "1.5",
+    "2"
+   ]
+  },
+  {
+   "value": "0",
+   "index": [
+    "0",
+    "0.5",
+    "1",
+    "1.5",
+    "2"
+   ]
+  },
+  {
+   "value": "0.25",
+   "index": [
+    "0",
+    "0.25",
+    "0.5",
+    "1",
+    "1.5",
+    "2"
+   ]
+  },
+  {
+   "value": "0.5",
+   "index": [
+    "0",
+    "0.5",
+    "1",
+    "1.5",
+    "2"
+   ]
+  },
+  {
+   "value": "0.5004",
+   "index": [
+    "0",
+    "0.5",
+    "1",
+    "1.5",
+    "2"
+   ]
+  },
+  {
+   "value": "0.75",
+   "index": [
+    "0",
+    "0.5",
+    "0.75",
+    "1",
+    "1.5",
+    "2"
+   ]
+  },
+  {
+   "value": "1.75",
+   "index": [
+    "0",
+    "0.5",
+    "1",
+    "1.5",
+    "1.75",
+    "2"
+   ]
+  },
+  {
+   "value": "2",
+   "index": [
+    "0",
+    "0.5",
+    "1",
+    "1.5",
+    "2"
+   ]
+  },
+  {
+   "value": "2.5",
+   "index": [
+    "0",
+    "0.5",
+    "1",
+    "1.5",
+    "2",
+    "2.5"
+   ]
+  }
+ ],
+ "selectNext": [
+  {
+   "looped": true,
+   "start": -1,
+   "increment": 1,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": -1,
+   "increment": 2,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": -1,
+   "increment": 3,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": -1,
+   "increment": 7,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": -1,
+   "increment": -1,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": -1,
+   "increment": -3,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": -1,
+   "increment": -6,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 0,
+   "increment": 1,
+   "returned": 1,
+   "selected": 1,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 0,
+   "increment": 2,
+   "returned": 2,
+   "selected": 2,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 0,
+   "increment": 3,
+   "returned": 3,
+   "selected": 3,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 0,
+   "increment": 7,
+   "returned": 2,
+   "selected": 2,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 0,
+   "increment": -1,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 0,
+   "increment": -3,
+   "returned": 2,
+   "selected": 2,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 0,
+   "increment": -6,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 2,
+   "increment": 1,
+   "returned": 3,
+   "selected": 3,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 2,
+   "increment": 2,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 2,
+   "increment": 3,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 2,
+   "increment": 7,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 2,
+   "increment": -1,
+   "returned": 1,
+   "selected": 1,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 2,
+   "increment": -3,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 2,
+   "increment": -6,
+   "returned": 1,
+   "selected": 1,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 4,
+   "increment": 1,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 4,
+   "increment": 2,
+   "returned": 1,
+   "selected": 1,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 4,
+   "increment": 3,
+   "returned": 2,
+   "selected": 2,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 4,
+   "increment": 7,
+   "returned": 1,
+   "selected": 1,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 4,
+   "increment": -1,
+   "returned": 3,
+   "selected": 3,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 4,
+   "increment": -3,
+   "returned": 1,
+   "selected": 1,
+   "playbackActive": true
+  },
+  {
+   "looped": true,
+   "start": 4,
+   "increment": -6,
+   "returned": 3,
+   "selected": 3,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": -1,
+   "increment": 1,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": -1,
+   "increment": 2,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": -1,
+   "increment": 3,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": -1,
+   "increment": 7,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": -1,
+   "increment": -1,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": -1,
+   "increment": -3,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": -1,
+   "increment": -6,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": 0,
+   "increment": 1,
+   "returned": 1,
+   "selected": 1,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": 0,
+   "increment": 2,
+   "returned": 2,
+   "selected": 2,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": 0,
+   "increment": 3,
+   "returned": 3,
+   "selected": 3,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": 0,
+   "increment": 7,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 0,
+   "increment": -1,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 0,
+   "increment": -3,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 0,
+   "increment": -6,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 2,
+   "increment": 1,
+   "returned": 3,
+   "selected": 3,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": 2,
+   "increment": 2,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": 2,
+   "increment": 3,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 2,
+   "increment": 7,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 2,
+   "increment": -1,
+   "returned": 1,
+   "selected": 1,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": 2,
+   "increment": -3,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 2,
+   "increment": -6,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 4,
+   "increment": 1,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 4,
+   "increment": 2,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 4,
+   "increment": 3,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 4,
+   "increment": 7,
+   "returned": 0,
+   "selected": 0,
+   "playbackActive": false
+  },
+  {
+   "looped": false,
+   "start": 4,
+   "increment": -1,
+   "returned": 3,
+   "selected": 3,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": 4,
+   "increment": -3,
+   "returned": 1,
+   "selected": 1,
+   "playbackActive": true
+  },
+  {
+   "looped": false,
+   "start": 4,
+   "increment": -6,
+   "returned": 4,
+   "selected": 4,
+   "playbackActive": false
+  }
+ ],
+ "browse": [
+  {
+   "saveChanges": false,
+   "missingItemMode": "createFromPrevious",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "saveChanges": false,
+   "missingItemMode": "createFromDefault",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    }
+   ]
+  },
+  {
+   "saveChanges": false,
+   "missingItemMode": "setToDefault",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    }
+   ]
+  },
+  {
+   "saveChanges": false,
+   "missingItemMode": "ignore",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "saveChanges": false,
+   "missingItemMode": "displayHidden",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "saveChanges": true,
+   "missingItemMode": "createFromPrevious",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1",
+      "1.5"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1",
+      "1.5",
+      "2"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1",
+      "1.5",
+      "2"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "saveChanges": true,
+   "missingItemMode": "createFromDefault",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1",
+      "1.5"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1",
+      "1.5",
+      "2"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "0.5",
+      "1",
+      "1.5",
+      "2"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    }
+   ]
+  },
+  {
+   "saveChanges": true,
+   "missingItemMode": "setToDefault",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": []
+    }
+   ]
+  },
+  {
+   "saveChanges": true,
+   "missingItemMode": "ignore",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "saveChanges": true,
+   "missingItemMode": "displayHidden",
+   "steps": [
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 0,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 2,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      10.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "selected": 3,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      15.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 4,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      20.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "selected": 1,
+     "fIndex": [
+      "0",
+      "1"
+     ],
+     "toParent": [
+      1.0,
+      0.0,
+      0.0,
+      5.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "names": [
+  {
+   "mode": "indexValue",
+   "selected": 0,
+   "T": "T [time=0s]",
+   "F": "F [time=0s]"
+  },
+  {
+   "mode": "indexValue",
+   "selected": 1,
+   "T": "T [time=0.5s]",
+   "F": "F [time=0.5s]"
+  },
+  {
+   "mode": "indexValue",
+   "selected": 4,
+   "T": "T [time=2s]",
+   "F": "F [time=2s]"
+  },
+  {
+   "mode": "itemNumber",
+   "selected": 0,
+   "T": "T [1/5]",
+   "F": "F [1/2]"
+  },
+  {
+   "mode": "itemNumber",
+   "selected": 1,
+   "T": "T [2/5]",
+   "F": "F [2/2]"
+  },
+  {
+   "mode": "itemNumber",
+   "selected": 4,
+   "T": "T [5/5]",
+   "F": "F [5/2]"
+  }
+ ],
+ "writeBack": [
+  {
+   "missingItemMode": "createFromPrevious",
+   "selected": 2,
+   "edit": [
+    100.0,
+    200.0,
+    300.0
+   ],
+   "stored": [
+    {
+     "index": "0",
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "index": "1",
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ],
+      [
+       100.0,
+       200.0,
+       300.0
+      ]
+     ]
+    }
+   ],
+   "proxyPoints": [
+    [
+     4.0,
+     5.0,
+     6.0
+    ],
+    [
+     7.0,
+     8.0,
+     9.0
+    ],
+    [
+     100.0,
+     200.0,
+     300.0
+    ]
+   ]
+  },
+  {
+   "missingItemMode": "createFromPrevious",
+   "selected": 3,
+   "edit": [
+    100.0,
+    200.0,
+    300.0
+   ],
+   "stored": [
+    {
+     "index": "0",
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "index": "1",
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    },
+    {
+     "index": "1.5",
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ],
+      [
+       100.0,
+       200.0,
+       300.0
+      ]
+     ]
+    }
+   ],
+   "proxyPoints": [
+    [
+     4.0,
+     5.0,
+     6.0
+    ],
+    [
+     7.0,
+     8.0,
+     9.0
+    ],
+    [
+     100.0,
+     200.0,
+     300.0
+    ]
+   ]
+  },
+  {
+   "missingItemMode": "setToDefault",
+   "selected": 2,
+   "edit": [
+    100.0,
+    200.0,
+    300.0
+   ],
+   "stored": [
+    {
+     "index": "0",
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "index": "1",
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ],
+      [
+       100.0,
+       200.0,
+       300.0
+      ]
+     ]
+    }
+   ],
+   "proxyPoints": [
+    [
+     4.0,
+     5.0,
+     6.0
+    ],
+    [
+     7.0,
+     8.0,
+     9.0
+    ],
+    [
+     100.0,
+     200.0,
+     300.0
+    ]
+   ]
+  },
+  {
+   "missingItemMode": "setToDefault",
+   "selected": 3,
+   "edit": [
+    100.0,
+    200.0,
+    300.0
+   ],
+   "stored": [
+    {
+     "index": "0",
+     "points": [
+      [
+       1.0,
+       2.0,
+       3.0
+      ]
+     ]
+    },
+    {
+     "index": "1",
+     "points": [
+      [
+       4.0,
+       5.0,
+       6.0
+      ],
+      [
+       7.0,
+       8.0,
+       9.0
+      ]
+     ]
+    }
+   ],
+   "proxyPoints": []
+  }
+ ]
+}
