@@ -7,8 +7,8 @@
 //   - getItemNumberFromIndexValue(v, exact=false) returns the item JUST BEFORE v, which is
 //     what makes "seek to the nearest earlier frame" work.
 //   - selectedItemNumber is an integer ORDINAL, not an index value.
-//   - Playback advances on WALL CLOCK with frame dropping — floor(elapsed*fps + 0.5) — not
-//     by counting rendered frames. Slicer polls this at 50 Hz; we call it from rAF.
+//   - Playback advances on WALL CLOCK with frame dropping, not by counting rendered frames.
+//     Slicer polls this at 50 Hz; we call it from rAF.
 //
 // This file is the RENDER-SIDE player for frames that are resident GPU resources (cine). The
 // scene-level feature — `sequence` / `sequenceBrowser` nodes and the logic that updates proxy
@@ -20,7 +20,7 @@
 // reason to inherit that polarity, so here proxying is always by reference and write-back
 // is an explicit opt-in.
 
-import { insertPosition, itemNumberFromIndexValue, nextItemNumber } from "../logic/sequences.ts";
+import { insertPosition, itemNumberFromIndexValue, nextItemNumber, playbackIncrement } from "../logic/sequences.ts";
 
 export type IndexType = "numeric" | "text";
 
@@ -100,6 +100,7 @@ export class SequenceBrowser<T> {
   /** Continuous position, so fractional values can drive inter-frame interpolation. */
   continuousItem = 0;
   private lastTimeSec: number | null = null;
+  private clock = { phase: 0 };
 
   get master(): Sequence<T> | undefined { return this.sequences[0]?.sequence; }
   get numberOfItems(): number { return this.master?.numberOfDataNodes ?? 0; }
@@ -163,10 +164,12 @@ export class SequenceBrowser<T> {
       this.updateProxies();
       return true;
     }
-    // Slicer's arithmetic: accumulate until at least one whole item is due, then jump.
-    const increment = Math.floor(elapsed * this.playbackRateFps + 0.5);
-    if (increment <= 0) return false;
+    // Whole items due, the fraction carried forward (Slicer since Slicer/Slicer#9403; the
+    // rounding it replaced played at about twice the requested rate).
     this.lastTimeSec = nowSec;
+    const increment = playbackIncrement(this.clock, elapsed, this.playbackRateFps);
+    if (increment <= 0) return false;
+    if (!this.playbackItemSkippingEnabled) this.clock.phase += increment - 1;
     this.selectNextItem(this.playbackItemSkippingEnabled ? increment : 1);
     return true;
   }

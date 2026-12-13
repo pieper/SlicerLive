@@ -170,6 +170,9 @@ as ordinary `patch` ops. Its behaviour is checked against Slicer's own answers, 
 `mrson/fixtures/capture_sequences.py`. This is the scene-level path and works for any node
 type; the resident-texture player of §4 stays the fast path for volume cine.
 
+Playback timing follows Slicer after Slicer/Slicer#9403 (issue #9361, the ~2x rate described in
+§2.3): whole items due, with the fraction carried forward.
+
 This keeps the existing scene-op machinery intact: scrubbing is a single
 `#/selectedItemNumber` op, which is exactly the kind of tiny bidirectional op the LiveSync
 path already coalesces.
@@ -403,8 +406,10 @@ sequence node, and let the browser stay zarr-only.
 ## 7. M2 work items
 
 1. `sequence` / `sequenceBrowser` mrson node types + Python serializer functions (§3).
-   **Done**, together with the scene-level logic (`logic/sequences.ts`). Not yet: the live
-   (`mrson_live.py`) event path for the two node types, and recording.
+   **Done**, together with the scene-level logic (`logic/sequences.ts`), the live path in both
+   directions (`mrson_live.py` events, `mrson_server.py` ops), a Sequences panel in the app, and
+   a round-trip test against a running Slicer (`examples/sequences/README.md`). Not yet:
+   recording, and sequences of bulk nodes (volumes, models) created from the SlicerLive side.
 2. `SequenceBrowser` controller in TS: string index values, numeric/text compare with
    tolerance, `selectedItemNumber`, `setSelectedItemByIndexValue`, `selectNextItem` with
    looping, and the wall-clock `floor(elapsed*fps + 0.5)` advance (§2.3).

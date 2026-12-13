@@ -33,11 +33,12 @@
 // of its own, and cannot collide with a scene node. Its bulk goes through the usual blob refs.
 //
 // Deliberate differences from Slicer, each one small:
-//   - Playback uses a phase accumulator. Slicer's floor(elapsed*fps + 0.5) restarts its clock on
-//     every advance and so plays faster than the requested rate (docs/SEQUENCES-CINE.md §2.3).
+//   - Playback carries the fractional item forward, as Slicer does since Slicer/Slicer#9403
+//     (issue #9361). Before that fix Slicer rounded and restarted its clock on every advance, and
+//     played at about twice the requested rate; that behaviour is not reproduced.
 //   - A place plays back only the browsers whose playback it started (or all of them when it is
-//     constructed with authority "all"), so two synchronized places do not both advance one
-//     browser.
+//     constructed with authority "all"), and yields when a peer turns out to be advancing the
+//     same browser, so two synchronized places do not both drive it.
 //   - Recording (RecordingActive / SaveProxyNodesState) is not ported; the flags are carried so
 //     a scene round-trips.
 //   - "Default node" (CreateNodeInstance) content comes from a small per-type table, since a
@@ -429,16 +430,26 @@ export class SequencesLogic {
   // Slicer's UpdateProxyNodesFromSequencesInProgress / UpdateSequencesFromProxyNodesInProgress.
   private readonly updating = new Set<string>();
   private readonly playing = new Set<string>();                    // browsers this place drives
+  private readonly lastSelected = new Map<string, number>();
   private readonly clocks = new Map<string, { last: number; phase: number }>();
+
+  // Declares this place's interest in the two node types, so a LiveSync peer is asked for them
+  // (LiveScene.subscribedTypes is the union over scene.managers). It displays nothing.
+  private readonly interest = { interestedTypes: ["sequence", "sequenceBrowser"] };
 
   constructor(readonly scene: LiveScene, options: SequencesLogicOptions = {}) {
     this.authority = options.authority ?? "local";
     this.role = options.role ?? "automated";
     this.defaults = { ...DEFAULT_CONTENT, ...(options.defaults ?? {}) };
+    scene.managers.push(this.interest);
     this.unsubscribe = scene.subscribe((c) => this.onChange(c));
   }
 
-  dispose(): void { this.unsubscribe(); }
+  dispose(): void {
+    this.unsubscribe();
+    const i = this.scene.managers.indexOf(this.interest);
+    if (i >= 0) this.scene.managers.splice(i, 1);
+  }
 
   // ── reading ───────────────────────────────────────────────────────────────
 
@@ -452,6 +463,11 @@ export class SequencesLogic {
   sequence(id: string | null | undefined): SequenceNode | undefined {
     const n = id ? this.scene.nodes.get(id) : undefined;
     return isSequence(n) ? n : undefined;
+  }
+  /** Is this place the one advancing the browser's playback? */
+  isDriving(browserId: string): boolean {
+    const b = this.browser(browserId);
+    return !!b?.playbackActive && (this.authority === "all" || this.playing.has(browserId));
   }
   /** GetMasterSequenceNode. */
   masterSequence(browserId: string): SequenceNode | undefined {
@@ -570,13 +586,20 @@ export class SequencesLogic {
   }
 
   private onChange(c: Change): void {
-    if (c.kind === "reset") { this.playing.clear(); this.clocks.clear(); return; }
-    if (c.kind === "remove") { this.playing.delete(c.id); this.clocks.delete(c.id); return; }
+    if (c.kind === "reset") { this.playing.clear(); this.clocks.clear(); this.lastSelected.clear(); return; }
+    if (c.kind === "remove") { this.playing.delete(c.id); this.clocks.delete(c.id); this.lastSelected.delete(c.id); return; }
     const node = c.node;
     if (!node) return;
     if (isBrowser(node)) {
+      const selected = node.selectedItemNumber ?? -1;
+      const moved = this.lastSelected.get(node.id) !== selected;
+      this.lastSelected.set(node.id, selected);
       if (!node.playbackActive) { this.playing.delete(node.id); this.clocks.delete(node.id); }
       else if (this.derives(c)) this.playing.add(node.id);
+      // One driver per browser: a selection that arrives from a peer while this place is playing
+      // means the peer is advancing it too (a connected 3D Slicer plays whenever PlaybackActive
+      // is set), so this place stops driving and follows.
+      else if (moved && this.authority !== "all") { this.playing.delete(node.id); this.clocks.delete(node.id); }
       if (this.derives(c)) this.updateProxyNodesFromSequences(node.id);
       return;
     }
@@ -705,14 +728,16 @@ export class SequencesLogic {
   tick(nowSec: number): boolean {
     let moved = false;
     for (const b of this.browsers()) {
-      const driving = b.playbackActive && (this.authority === "all" || this.playing.has(b.id));
-      if (!driving) { this.clocks.delete(b.id); continue; }
+      if (!this.isDriving(b.id)) { this.clocks.delete(b.id); continue; }
       const clock = this.clocks.get(b.id);
       if (!clock) { this.clocks.set(b.id, { last: nowSec, phase: 0 }); continue; }   // just started
       const increment = playbackIncrement(clock, nowSec - clock.last, b.playbackRateFps ?? BROWSER_DEFAULTS.playbackRateFps);
       clock.last = nowSec;
       if (increment <= 0) continue;
       const skip = b.playbackItemSkippingEnabled ?? BROWSER_DEFAULTS.playbackItemSkippingEnabled;
+      // Without skipping, one item is shown per tick and the rest stay due (Slicer advances its
+      // reference time by the items consumed), so every item is displayed.
+      if (!skip) clock.phase += increment - 1;
       this.selectNextItem(b.id, skip ? increment : 1, this.role);
       moved = true;
     }

@@ -260,14 +260,14 @@ Deno.test("playback clock: the average rate is the requested fps at any polling 
     const clock = { phase: 0 };
     let ours = 0;
     let slicer = 0;
-    let last = 0;                       // Slicer: floor(elapsed*fps + 0.5), clock restarted on advance
+    let last = 0;                       // Slicer before #9403: floor(elapsed*fps + 0.5), clock restarted on advance
     for (let k = 1; k <= hz * 100; k++) {
       ours += playbackIncrement(clock, 1 / hz, 10);
       const inc = Math.floor((k / hz - last) * 10 + 0.5);
       if (inc > 0) { slicer += inc; last = k / hz; }
     }
     assert(Math.abs(ours - 1000) <= 1, `${hz} Hz: ${ours} items in 100 s at 10 fps`);
-    if (hz === 50) assert(slicer > 1500, `Slicer's arithmetic at 50 Hz plays ${slicer} items in the same time`);
+    if (hz === 50) assert(slicer > 1500, `the arithmetic Slicer had before #9403 plays ${slicer} items at 50 Hz`);
   }
 });
 
@@ -294,4 +294,35 @@ Deno.test("tick: plays what this place started, wraps when looped, stops and rew
   follower.scene.applyRemote({ op: "patch", id: ID.browser, path: "#/playbackActive", value: true, origin: "peer", v: 3 });
   follower.logic.tick(0); follower.logic.tick(10);
   assertEquals((follower.scene.nodes.get(ID.browser) as SequenceBrowserNode).selectedItemNumber, 0, "a peer's playback is the peer's to drive");
+});
+
+Deno.test("tick without item skipping shows every item and catches up", () => {
+  const { scene, logic } = load();
+  scene.write({ op: "patch", id: ID.browser, path: "#/playbackItemSkippingEnabled", value: false });
+  const seen: number[] = [];
+  scene.subscribe((c) => { if (c.id === ID.browser) seen.push((c.node as SequenceBrowserNode).selectedItemNumber!); });
+  logic.setPlaybackActive(ID.browser, true);
+  logic.tick(0);
+  logic.tick(0.35);                                   // 3.5 items due, one shown
+  logic.tick(0.36); logic.tick(0.37); logic.tick(0.38);
+  assertEquals(seen.filter((v, i) => i === 0 || v !== seen[i - 1]), [0, 1, 2, 3], "no item skipped; the backlog drains");
+});
+
+Deno.test("attaching the logic declares interest in the two node types, dispose withdraws it", () => {
+  const scene = new LiveScene("http://x/mrson/", []);
+  const logic = new SequencesLogic(scene);
+  assertEquals(scene.subscribedTypes(), ["sequence", "sequenceBrowser"]);
+  logic.dispose();
+  assertEquals(scene.subscribedTypes(), []);
+});
+
+Deno.test("one driver: this place yields playback when a peer advances the same browser", () => {
+  const { scene, logic } = load();
+  logic.setPlaybackActive(ID.browser, true);
+  logic.tick(0); logic.tick(0.1);
+  assert(logic.isDriving(ID.browser));
+  scene.applyRemote({ op: "patch", id: ID.browser, path: "#/selectedItemNumber", value: 3, origin: "slicer", v: 50 });
+  assert(!logic.isDriving(ID.browser), "the peer is driving");
+  assertEquals(logic.tick(5), false);
+  assertEquals((scene.nodes.get(ID.browser) as SequenceBrowserNode).selectedItemNumber, 3, "and this place follows");
 });
