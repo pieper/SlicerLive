@@ -28,7 +28,7 @@ import type { ProgressFn } from "../progress.ts";
 const SDF_MAX_DIM = 256;
 // Gaussian σ (voxels) for the 2D slice-overlay colorize bake. MUST stay 0 — see the bake site.
 const SLICE_OVERLAY_SIGMA = 0;
-import type { Vec3 } from "../mat4.ts";
+import { applyMat4, invert, spacingFromIjkToRAS, transpose4, type Vec3 } from "../mat4.ts";
 import type { CTVolume, SegLabelmap } from "../vendor/idc_tools/types.js";
 
 /** Modality-appropriate volume-render transfer function: grayscale with a bone-weighted opacity
@@ -55,6 +55,14 @@ function modalityLUT(modality: string | undefined, maxAlpha = 0.42): Uint8Array 
   return lut;
 }
 
+/** Fallback segment colour: golden-angle hues, so consecutive indices stay far apart. Used only
+ *  when the SEG's RecommendedDisplayCIELabValue is black, which is legal but unrenderable. */
+function hueColor(i: number): [number, number, number] {
+  const h = (i * 0.618033988749895) % 1, s = 0.62, v = 0.95;
+  const k = (n: number) => { const x = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(1, Math.min(x, 4 - x))); };
+  return [k(5), k(3), k(1)];
+}
+
 
 export interface SegrouletteScene {
   scene: SceneRenderer;
@@ -68,6 +76,26 @@ export interface SegrouletteScene {
   win: number;
   lev: number;
   segments: { num: number; name: string; color: [number, number, number]; voxels: number }[];
+  /** The segment at a RAS point, or null for background / outside the grid. Reads the SAME label
+   *  stack the views composite (topmost layer wins), so the probe always names what is on screen —
+   *  including a segment hidden under an overlap, which a merged single-label lookup would miss. */
+  segmentAt(ras: Vec3): { num: number; name: string; color: [number, number, number] } | null;
+  /** First segment a world ray enters, with the RAS point where it does — the 3D probe. This walks
+   *  the LABELMAP, deliberately not SceneRenderer.pick(): that pick stops where the COMPOSITED
+   *  front-to-back opacity reaches 50%, which on a volume-rendered case is the skin or a rib long
+   *  before any segment, so it answers "what is the scene showing" and not "which segment is this". */
+  segmentAlongRay(origin: Vec3, dir: Vec3): { num: number; name: string; color: [number, number, number]; ras: Vec3 } | null;
+  /** Where a segment sits ON ONE SLICE: the centroid of its footprint there, and that footprint's
+   *  RAS bounds. The probe card tethers to the centroid instead of the cursor so the leader line
+   *  stops wandering, and rings outside the bounds so the card never covers what you are pointing
+   *  at. Cached per (segment, plane, offset) — a cursor moving inside one segment recomputes
+   *  nothing. Returns null when the segment has no voxels on that slice. */
+  segmentSliceFootprint(num: number, orient: "axial" | "coronal" | "sagittal", throughRAS: Vec3): { centroid: Vec3; lo: Vec3; hi: Vec3 } | null;
+  /** Tiny AP + lateral silhouettes of one segment, as RGBA tinted with its colour — the "what does
+   *  this thing actually look like" chip for a card or a list row. Built for EVERY segment on the
+   *  first call (one strided pass over the volume) and cached, because the alternative is a full
+   *  pass per segment and a visible hitch on every new hover. */
+  segmentThumbnails(num: number): { ap: Uint8ClampedArray; lat: Uint8ClampedArray; size: number } | null;
   mode: "sdf" | "volume";                  // 3D seg render: unified colorized-SDF surface (or none)
   hasSeg: boolean;                         // whether there's a segmentation layer to toggle
   /** What the single-label volume could not represent: a DICOM SEG may define overlapping
@@ -188,13 +216,258 @@ export function buildSegrouletteScene(
     return out;
   };
 
-  // Pass 1: enumerate renderable segments (skip background/black/whole-grid labels) + build the
-  // 256-entry colour palette. No GPU baking yet — we decide iso vs colorized from the count first.
+  // ---- segment silhouettes (AP + lateral) ----------------------------------------------------
+  const THUMB = 64;
+  const thumbs = new Map<number, { ap: Uint8ClampedArray; lat: Uint8ClampedArray }>();
+  let thumbsBuilt = false;
+  /** One strided pass over the labelmap filling every segment's two silhouettes at once. Projected
+   *  in RAS, not IJK, so the views are anatomically right whatever the acquisition orientation:
+   *  AP is (R across, S up) with patient-right on the left like a radiograph; lateral is (A across,
+   *  S up). Each view is letterboxed to its own mm extent so a long bone is not squashed square. */
+  const buildThumbs = () => {
+    if (thumbsBuilt || !seg) return;
+    thumbsBuilt = true;
+    const stack = layersOf(seg);
+    const M = ct.ijkToRAS;
+    // SUPERSAMPLE. The chip is 64px, but a 64px depth map is too coarse to carry a surface: its
+    // gradient is quantised to a handful of slopes and everything shades flat. Build at 4x and box
+    // down-filter at the end — the normals come from a height field with real detail, and the
+    // outline and specular land antialiased instead of stair-stepped.
+    const SS = 4, HR = THUMB * SS;
+    // Sample the grid finely enough to fill HR; the voxels, not the stride, should be the limit.
+    const stride = Math.max(1, Math.round(Math.cbrt((dims[0] * dims[1] * dims[2]) / 2e7)));
+    const at = (i: number, j: number, k: number) => {
+      const idx = (k * dims[1] + j) * dims[0] + i;
+      for (let l = stack.length - 1; l >= 0; l--) if (stack[l][idx]) return stack[l][idx];
+      return 0;
+    };
+
+    // PASS 1 — each segment's own RAS bounds. Fitting every silhouette to the WHOLE volume would
+    // draw a kidney as specks in a mostly empty square; the point of the chip is the shape.
+    const bb = new Map<number, { lo: Vec3; hi: Vec3 }>();
+    for (let k = 0; k < dims[2]; k += stride) for (let j = 0; j < dims[1]; j += stride) for (let i = 0; i < dims[0]; i += stride) {
+      const v = at(i, j, k); if (!v) continue;
+      const R = M[0] * i + M[1] * j + M[2] * k + M[3];
+      const A = M[4] * i + M[5] * j + M[6] * k + M[7];
+      const S = M[8] * i + M[9] * j + M[10] * k + M[11];
+      let e = bb.get(v);
+      if (!e) { e = { lo: [R, A, S], hi: [R, A, S] }; bb.set(v, e); continue; }
+      if (R < e.lo[0]) e.lo[0] = R; if (R > e.hi[0]) e.hi[0] = R;
+      if (A < e.lo[1]) e.lo[1] = A; if (A > e.hi[1]) e.hi[1] = A;
+      if (S < e.lo[2]) e.lo[2] = S; if (S > e.hi[2]) e.hi[2] = S;
+    }
+    const sp0 = spacingFromIjkToRAS(ct.ijkToRAS);
+    // Spacing per RAS axis, not per IJK axis: a sample stands for a block that is thin in-plane and
+    // THICK along the slice normal, and treating it as a cube is what stamps the chips with stairs.
+    const rasSpacing = (axis: 0 | 1 | 2) => {
+      let best = 0, mag = -1;
+      for (let c = 0; c < 3; c++) { const m = Math.abs(ct.ijkToRAS[axis * 4 + c]); if (m > mag) { mag = m; best = c; } }
+      return sp0[best];
+    };
+    const spR = rasSpacing(0) * stride, spA = rasSpacing(1) * stride, spS = rasSpacing(2) * stride;
+    const blockMm = Math.max(spR, spA, spS);
+    const PAD = 4 * SS;
+    const fit = (wMm: number, hMm: number) => {
+      // A single-voxel segment has a zero-extent bbox; dividing by it sends the scale to infinity
+      // and the splat below tries to fill an unbounded square. Floor the extent at one block.
+      const sc = (HR - 2 * PAD) / Math.max(blockMm, wMm, hMm);
+      return { sc, ox: PAD + ((HR - 2 * PAD) - wMm * sc) / 2, oy: PAD + ((HR - 2 * PAD) - hMm * sc) / 2 };
+    };
+    const frames = new Map<number, { ap: { sc: number; ox: number; oy: number }; lat: { sc: number; ox: number; oy: number } }>();
+    const NO = -Infinity;
+    const depth = new Map<number, { ap: Float32Array; lat: Float32Array }>();
+    for (const [v, e] of bb) {
+      frames.set(v, { ap: fit(e.hi[0] - e.lo[0], e.hi[2] - e.lo[2]), lat: fit(e.hi[1] - e.lo[1], e.hi[2] - e.lo[2]) });
+      depth.set(v, { ap: new Float32Array(HR * HR).fill(NO), lat: new Float32Array(HR * HR).fill(NO) });
+    }
+
+    // PASS 2 — DEPTH, not coverage. Each view keeps the NEAREST sample along its own view axis
+    // (AP looks down -A, so nearer = larger A; LAT looks down -R, nearer = larger R), which gives
+    // a height field that can be lit. A flat occupancy mask can only ever be a paper cut-out.
+    const splat = (buf: Float32Array, x: number, y: number, wRaw: number, hRaw: number, z: number) => {
+      const nw = Math.max(1, Math.min(HR, wRaw)), nh = Math.max(1, Math.min(HR, hRaw));
+      for (let dy = 0; dy < nh; dy++) {
+        const py = y + dy; if (py < 0 || py >= HR) continue;
+        for (let dx = 0; dx < nw; dx++) {
+          const px = x + dx; if (px < 0 || px >= HR) continue;
+          const o = py * HR + px;
+          if (z > buf[o]) buf[o] = z;
+        }
+      }
+    };
+    for (let k = 0; k < dims[2]; k += stride) for (let j = 0; j < dims[1]; j += stride) for (let i = 0; i < dims[0]; i += stride) {
+      const v = at(i, j, k); if (!v) continue;
+      const f = frames.get(v), e = bb.get(v), d = depth.get(v);
+      if (!f || !e || !d) continue;
+      const R = M[0] * i + M[1] * j + M[2] * k + M[3];
+      const A = M[4] * i + M[5] * j + M[6] * k + M[7];
+      const S = M[8] * i + M[9] * j + M[10] * k + M[11];
+      splat(d.ap, Math.round(f.ap.ox + (e.hi[0] - R) * f.ap.sc), Math.round(f.ap.oy + (e.hi[2] - S) * f.ap.sc), Math.ceil(spR * f.ap.sc), Math.ceil(spS * f.ap.sc), A);
+      splat(d.lat, Math.round(f.lat.ox + (e.hi[1] - A) * f.lat.sc), Math.round(f.lat.oy + (e.hi[2] - S) * f.lat.sc), Math.ceil(spA * f.lat.sc), Math.ceil(spS * f.lat.sc), R);
+    }
+
+    // Smooth the height field WITHOUT bleeding into empty space — averaging in the background would
+    // bevel the outline inward and eat the very rim we want to keep sharp.
+    // Smooth the height field WITHOUT bleeding into empty space — averaging in the background would
+    // bevel the outline inward and eat the very rim we want to keep sharp. Separable, and sized per
+    // axis to the block the samples came from: on a 3mm-slice CT the vertical terraces are several
+    // times taller than the in-plane ones, and one isotropic kernel either leaves stairs or mushes
+    // the shape sideways to remove them.
+    const blurAxis = (src: Float32Array, r: number, horizontal: boolean) => {
+      if (r < 1) return src;
+      const out = new Float32Array(HR * HR);
+      for (let y = 0; y < HR; y++) for (let x = 0; x < HR; x++) {
+        const o = y * HR + x;
+        if (src[o] === NO) { out[o] = NO; continue; }
+        let sum = 0, n = 0;
+        for (let t = -r; t <= r; t++) {
+          const px = horizontal ? x + t : x, py = horizontal ? y : y + t;
+          if (px < 0 || py < 0 || px >= HR || py >= HR) continue;
+          const z = src[py * HR + px];
+          if (z !== NO) { sum += z; n++; }
+        }
+        out[o] = n ? sum / n : src[o];
+      }
+      return out;
+    };
+    const smooth = (src: Float32Array, rx: number, ry: number) => {
+      let d = src;
+      for (let pass = 0; pass < 2; pass++) {       // box x2 ~ Gaussian, cheap and separable
+        d = blurAxis(d, rx, true);
+        d = blurAxis(d, ry, false);
+      }
+      return d;
+    };
+
+    /** Shade one view at HR, then box down-filter to the THUMB-sized RGBA chip. */
+    const render = (dsrc: Float32Array, out: Uint8ClampedArray, rgb: [number, number, number], mmPerPx: number, rx: number, ry: number) => {
+      const d = smooth(dsrc, rx, ry);
+      // Saturate the base colour before lighting. Segment colours are chosen to be distinguishable
+      // as flat swatches, which makes them pale once a shading ramp multiplies them down; pushing
+      // them away from their own luminance keeps the chip reading as that segment's colour.
+      const lum = rgb[0] * 0.30 + rgb[1] * 0.59 + rgb[2] * 0.11;
+      const SAT = 1.35;
+      const sr = Math.min(1, Math.max(0, lum + (rgb[0] - lum) * SAT));
+      const sg = Math.min(1, Math.max(0, lum + (rgb[1] - lum) * SAT));
+      const sb = Math.min(1, Math.max(0, lum + (rgb[2] - lum) * SAT));
+      const hi = new Float32Array(HR * HR * 4);
+      const get = (x: number, y: number) => (x < 0 || y < 0 || x >= HR || y >= HR ? NO : d[y * HR + x]);
+      const covered = (x: number, y: number) => get(x, y) !== NO;
+      const RIM_PX = Math.max(2, Math.round(SS * 0.75));
+      for (let y = 0; y < HR; y++) for (let x = 0; x < HR; x++) {
+        const o = y * HR + x;
+        if (d[o] === NO) continue;
+        // Central differences where both neighbours exist, one-sided at the border, so the normal
+        // does not swing wildly right where the outline term is most sensitive.
+        const l = get(x - 1, y), r = get(x + 1, y), u = get(x, y - 1), dn = get(x, y + 1);
+        const dzdx = (l !== NO && r !== NO) ? (r - l) / 2 : (r !== NO ? r - d[o] : (l !== NO ? d[o] - l : 0));
+        const dzdy = (u !== NO && dn !== NO) ? (dn - u) / 2 : (dn !== NO ? dn - d[o] : (u !== NO ? d[o] - u : 0));
+        // Height is mm, the grid is px: convert so the normal has a true aspect ratio.
+        let nx = -dzdx / mmPerPx, ny = -dzdy / mmPerPx, nz = 1;
+        const inv = 1 / Math.hypot(nx, ny, nz); nx *= inv; ny *= inv; nz *= inv;
+        const LX = -0.42, LY = -0.62, LZ = 0.66;             // key light over the viewer's left shoulder
+        const lam = Math.max(0, nx * LX + ny * LY + nz * LZ);
+        const hx = LX, hy = LY, hz = LZ + 1, hl = 1 / Math.hypot(hx, hy, hz);
+        const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) * hl), 26) * 0.85;
+        // A cool fill from the opposite side keeps the shadowed face from going to mud, so the
+        // key can be pushed much harder without losing the form in the dark half.
+        const fill = Math.max(0, nx * 0.55 + ny * 0.35 + nz * 0.42) * 0.22;
+        // Surfaces tangent to the view direction ARE the silhouette; darkening them is what reads
+        // as a drawn edge, and it falls off smoothly into the lit face instead of ringing it.
+        const rim = Math.pow(Math.max(0, nz), 0.5);
+        // Gamma on the diffuse term is where the punch comes from: it stretches the midtones the
+        // shape actually lives in, instead of the flat 0.3-to-1 ramp a plain Lambert gives.
+        let k = (0.10 + 1.05 * Math.pow(lam, 0.78) + fill) * (0.20 + 0.80 * rim);
+        // Explicit outline a couple of HR pixels wide at the coverage boundary, so the shape has a
+        // definite edge even where it happens to face the camera straight on. At 4x it down-filters
+        // to a soft sub-pixel line rather than a hard black staircase.
+        let edge = false;
+        for (let dy = -RIM_PX; dy <= RIM_PX && !edge; dy++) {
+          for (let dx = -RIM_PX; dx <= RIM_PX; dx++) {
+            if (dx * dx + dy * dy > RIM_PX * RIM_PX) continue;
+            if (!covered(x + dx, y + dy)) { edge = true; break; }
+          }
+        }
+        if (edge) k *= 0.22;
+        const q = o * 4;
+        hi[q] = Math.min(1, sr * k + (edge ? 0 : spec));
+        hi[q + 1] = Math.min(1, sg * k + (edge ? 0 : spec));
+        hi[q + 2] = Math.min(1, sb * k + (edge ? 0 : spec));
+        hi[q + 3] = 1;
+      }
+      // Box down-filter SSxSS. Colour is averaged over COVERED samples only (averaging in
+      // transparent black would darken every edge pixel toward soot); alpha is the coverage
+      // fraction, which is what antialiases the outline.
+      for (let y = 0; y < THUMB; y++) for (let x = 0; x < THUMB; x++) {
+        let r = 0, g = 0, b = 0, a = 0, n = 0;
+        for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
+          const q = ((y * SS + sy) * HR + (x * SS + sx)) * 4;
+          a += hi[q + 3];
+          if (hi[q + 3] > 0) { r += hi[q]; g += hi[q + 1]; b += hi[q + 2]; n++; }
+        }
+        const o = (y * THUMB + x) * 4;
+        if (!n) { out[o] = out[o + 1] = out[o + 2] = out[o + 3] = 0; continue; }
+        out[o] = Math.round((r / n) * 255);
+        out[o + 1] = Math.round((g / n) * 255);
+        out[o + 2] = Math.round((b / n) * 255);
+        out[o + 3] = Math.round((a / (SS * SS)) * 255);
+      }
+    };
+
+    for (const sg of segments) {
+      const d = depth.get(sg.num), f = frames.get(sg.num);
+      if (!d || !f) continue;
+      const t = { ap: new Uint8ClampedArray(THUMB * THUMB * 4), lat: new Uint8ClampedArray(THUMB * THUMB * 4) };
+      // Blur radius = half the block the samples covered, per axis, in HR pixels.
+      const rr = (mm: number, sc: number) => Math.max(1, Math.round(mm * sc * 0.5));
+      render(d.ap, t.ap, sg.color, 1 / f.ap.sc, rr(spR, f.ap.sc), rr(spS, f.ap.sc));
+      render(d.lat, t.lat, sg.color, 1 / f.lat.sc, rr(spA, f.lat.sc), rr(spS, f.lat.sc));
+      thumbs.set(sg.num, t);
+    }
+  };
+
+  /** (segment, plane, offset) -> slice footprint. Cleared on a new case via the scene rebuild. */
+  const footprintCache = new Map<string, { centroid: Vec3; lo: Vec3; hi: Vec3 } | null>();
+  // RAS -> IJK for the probe. Built once from ijkToRAS (row-major) -> column-major -> inverse.
+  const rasToIjk = invert(transpose4(ct.ijkToRAS));
+  /** Topmost non-zero label at a RAS point, or 0. Nearest-voxel: a probe names the voxel you are
+   *  pointing at, and interpolating label numbers would invent segments that are not there. */
+  // The layer stack is rebuilt by layersOf() on every call, and a ray probe calls this thousands of
+  // times per pointermove — so cache it per labelmap. (Allocating an array per voxel sample was
+  // enough on its own to make a tolerant ray march visibly stall the main thread.)
+  let stackFor: { sg: SegLabelmap; layers: Uint8Array[] } | null = null;
+  const labelAtRas = (sg: SegLabelmap, ras: Vec3): number => {
+    const p = applyMat4(rasToIjk, ras);
+    const i = Math.round(p[0]), j = Math.round(p[1]), k = Math.round(p[2]);
+    if (i < 0 || j < 0 || k < 0 || i >= dims[0] || j >= dims[1] || k >= dims[2]) return 0;
+    const idx = (k * dims[1] + j) * dims[0] + i;
+    if (!stackFor || stackFor.sg !== sg) stackFor = { sg, layers: layersOf(sg) };
+    const stack = stackFor.layers;
+    for (let l = stack.length - 1; l >= 0; l--) if (stack[l][idx]) return stack[l][idx];
+    return 0;
+  };
+
+  // Pass 1: enumerate the segments + build the 256-entry colour palette. No GPU baking yet — we
+  // decide iso vs colorized from the count first.
+  //
+  // EVERY non-empty segment is listed. Size is a DISPLAY decision, never an existence one: an
+  // earlier build dropped anything past 60% of the grid, back when each segment cost its own SDF
+  // texture against a 16-binding limit. That limit is gone (one merged SDF + a palette), but the
+  // rule outlived it and silently deleted real anatomy — MOOSE clin_ct_body's "Trunk" fills ~68%
+  // of a trunk-cropped CT, which is the series' whole point, and it vanished from the list with no
+  // way to get it back. What a big segment actually does is ENCLOSE the others, so the fix is a
+  // default opacity, not an exclusion: it starts translucent (or hidden, if it is just the field
+  // of view) and the per-segment control takes it anywhere.
+  const COVER_FRACTION = 0.5;     // encloses the rest of the scene → start translucent
+  const GRID_FRACTION = 0.98;     // indistinguishable from the whole grid → carries no shape, start hidden
   const segments: { num: number; name: string; color: [number, number, number]; voxels: number }[] = [];
   const palette = new Float32Array(256 * 4);
+  /** Starting opacity per segment when the user has not set one (see COVER_/GRID_FRACTION). */
+  const defaultOpacity = new Map<number, number>();
   const enumerateSegments = (sg: SegLabelmap) => {
     segments.length = 0;
     palette.fill(0);
+    defaultOpacity.clear();
     const total = dims[0] * dims[1] * dims[2];
     const stack = layersOf(sg);
     // Every segment's voxel count in ONE pass over the stack. Counting each segment with its own
@@ -203,13 +476,18 @@ export function buildSegrouletteScene(
     const counts = new Uint32Array(256);
     for (const lay of stack) for (let i = 0; i < lay.length; i++) counts[lay[i]]++;
     for (const [num, r, g, b] of sg.colors) {
-      if (num === 0 || (r === 0 && g === 0 && b === 0)) continue;   // background / unlabeled
+      if (num === 0) continue;                                      // background / unlabeled
       // Across the WHOLE stack: an overlapped segment lives in an upper layer, and counting only
       // layer 0 would call it empty and drop it from the scene entirely.
       const n = num < 256 ? counts[num] : 0;
-      if (!n || n > total * 0.6) continue;                          // empty, or covers most of the grid
-      if (num < 256) { palette[num * 4] = r; palette[num * 4 + 1] = g; palette[num * 4 + 2] = b; palette[num * 4 + 3] = 1; }
-      segments.push({ num, name: sg.names[num] ?? `Segment ${num}`, color: [r, g, b], voxels: n });
+      if (!n) continue;                                             // genuinely empty
+      // A black RecommendedDisplayCIELabValue is legal and some writers emit it; it must not mean
+      // "invisible". Fall back to a distinct hue rather than dropping the segment.
+      let rgb: [number, number, number] = [r, g, b];
+      if (r === 0 && g === 0 && b === 0) rgb = hueColor(segments.length);
+      if (num < 256) { palette[num * 4] = rgb[0]; palette[num * 4 + 1] = rgb[1]; palette[num * 4 + 2] = rgb[2]; palette[num * 4 + 3] = 1; }
+      defaultOpacity.set(num, n > total * GRID_FRACTION ? 0 : n > total * COVER_FRACTION ? 0.35 : 1);
+      segments.push({ num, name: sg.names[num] ?? `Segment ${num}`, color: rgb, voxels: n });
     }
   };
   if (seg) enumerateSegments(seg);
@@ -218,7 +496,7 @@ export function buildSegrouletteScene(
   // translucent surface. Baking uses a palette whose alpha is the per-segment opacity (the colorized
   // overlay dims with it; the SDF attr renders the shell at that opacity).
   const segOpacity = new Map<number, number>();
-  const opacityOf = (num: number) => segOpacity.get(num) ?? 1;
+  const opacityOf = (num: number) => segOpacity.get(num) ?? defaultOpacity.get(num) ?? 1;
   const visPalette = (): Float32Array => {
     const p = palette.slice();
     for (const s of segments) if (s.num < 256) p[s.num * 4 + 3] = opacityOf(s.num);
@@ -372,6 +650,105 @@ export function buildSegrouletteScene(
     scene, slice, center, radius, rasLo, rasHi, ijkToRAS: ct.ijkToRAS, dims, win: ct.win, lev: ct.lev,
     segments, mode, hasSeg, roi,
     segOverlap: seg?.overlap && seg.overlap.voxels > 0 ? seg.overlap : null,
+    segmentThumbnails(num) {
+      if (!seg) return null;
+      buildThumbs();
+      const t = thumbs.get(num);
+      return t ? { ap: t.ap, lat: t.lat, size: THUMB } : null;
+    },
+    segmentSliceFootprint(num, orient, throughRAS) {
+      if (!seg) return null;
+      // The MPR planes are RAS axis-aligned, so "the slice" is one fixed coordinate and two free
+      // axes — no basis needed. Scanning in RAS rather than in IJK keeps this correct for an
+      // oblique ijkToRAS, where a slice is NOT a plane of the voxel grid.
+      const fixed = orient === "axial" ? 2 : orient === "coronal" ? 1 : 0;
+      const a = fixed === 0 ? 1 : 0, b = fixed === 2 ? 1 : 2;
+      const key = `${num}|${orient}|${throughRAS[fixed].toFixed(3)}`;
+      const cached = footprintCache.get(key);
+      if (cached !== undefined) return cached;
+      const sp = spacingFromIjkToRAS(ct.ijkToRAS);
+      const step = Math.max(0.3, Math.min(sp[0], sp[1], sp[2]));
+      const probe: Vec3 = [0, 0, 0];
+      probe[fixed] = throughRAS[fixed];
+      let n = 0, sa = 0, sb = 0;
+      let loA = Infinity, hiA = -Infinity, loB = Infinity, hiB = -Infinity;
+      for (let va = rasLo[a]; va <= rasHi[a]; va += step) {
+        probe[a] = va;
+        for (let vb = rasLo[b]; vb <= rasHi[b]; vb += step) {
+          probe[b] = vb;
+          if (labelAtRas(seg, probe) !== num) continue;
+          n++; sa += va; sb += vb;
+          if (va < loA) loA = va; if (va > hiA) hiA = va;
+          if (vb < loB) loB = vb; if (vb > hiB) hiB = vb;
+        }
+      }
+      let out: { centroid: Vec3; lo: Vec3; hi: Vec3 } | null = null;
+      if (n) {
+        const c: Vec3 = [0, 0, 0], lo: Vec3 = [0, 0, 0], hi: Vec3 = [0, 0, 0];
+        c[fixed] = lo[fixed] = hi[fixed] = throughRAS[fixed];
+        c[a] = sa / n; c[b] = sb / n;
+        lo[a] = loA; hi[a] = hiA; lo[b] = loB; hi[b] = hiB;
+        out = { centroid: c, lo, hi };
+      }
+      // Bounded: a long hover across a big case would otherwise keep every slice it ever touched.
+      if (footprintCache.size > 256) footprintCache.clear();
+      footprintCache.set(key, out);
+      return out;
+    },
+    segmentAlongRay(origin, dir) {
+      if (!seg) return null;
+      const L = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+      const d: Vec3 = [dir[0] / L, dir[1] / L, dir[2] / L];
+      // Slab test against the volume's RAS AABB, so the march only covers the span that can hit.
+      let t0 = 0, t1 = Infinity;
+      for (let a = 0; a < 3; a++) {
+        if (Math.abs(d[a]) < 1e-9) { if (origin[a] < rasLo[a] || origin[a] > rasHi[a]) return null; continue; }
+        const ta = (rasLo[a] - origin[a]) / d[a], tb = (rasHi[a] - origin[a]) / d[a];
+        t0 = Math.max(t0, Math.min(ta, tb));
+        t1 = Math.min(t1, Math.max(ta, tb));
+      }
+      if (t1 <= t0) return null;
+      // Half a voxel per step: fine enough that a thin structure (a rib, a vessel wall) is not
+      // stepped over, coarse enough that a hover stays well inside one frame on the CPU.
+      const sp = spacingFromIjkToRAS(ct.ijkToRAS);
+      const step = Math.max(0.25, Math.min(sp[0], sp[1], sp[2]) * 0.5);
+      const visible = (num: number) => {
+        if (!num) return null;
+        const sgm = segments.find((x) => x.num === num);
+        // Walk past a segment the user has hidden: a probe must name what is VISIBLE, not what the
+        // labelmap happens to hold behind an opacity of zero.
+        return sgm && opacityOf(num) > 0 ? sgm : null;
+      };
+      const march = (tol: number) => {
+        for (let t = t0; t <= t1; t += step) {
+          const ras: Vec3 = [origin[0] + d[0] * t, origin[1] + d[1] * t, origin[2] + d[2] * t];
+          const sgm = visible(labelAtRas(seg!, ras));
+          if (sgm) return { num: sgm.num, name: sgm.name, color: sgm.color, ras };
+          if (tol <= 0) continue;
+          // Tolerant retry: the 3D surface is an SDF SHELL built from a smoothed distance field, so
+          // the thing you see is up to a voxel or two outside the binary labelmap — most of all at
+          // grazing angles, where that slack covers a lot of screen. An exact-voxel ray therefore
+          // misses exactly where the user is most likely to aim: the edge of a structure.
+          for (let a = 0; a < 6; a++) {
+            const o2: Vec3 = [ras[0], ras[1], ras[2]];
+            o2[a >> 1] += (a & 1) ? tol : -tol;
+            const s2 = visible(labelAtRas(seg!, o2));
+            if (s2) return { num: s2.num, name: s2.name, color: s2.color, ras: o2 };
+          }
+        }
+        return null;
+      };
+      // Exact first (cheap, and it is the right answer whenever the cursor is truly on a segment);
+      // only widen when that finds nothing, so an interior hit is never pre-empted by a neighbour.
+      return march(0) ?? march(Math.max(sp[0], sp[1], sp[2]) * 1.5);
+    },
+    segmentAt(ras) {
+      if (!seg) return null;
+      const num = labelAtRas(seg, ras);
+      if (!num) return null;
+      const s = segments.find((x) => x.num === num);
+      return s ? { num: s.num, name: s.name, color: s.color } : null;
+    },
     writeSlice(k, slice) { volumeField.updateSlab(k, slice); },
     setVolumeWindow(lo, hi) {
       grayClim[0] = lo; grayClim[1] = hi;
@@ -379,8 +756,10 @@ export function buildSegrouletteScene(
     },
     attachSegmentation(sg) {
       seg = sg;
+      // A streaming load replaces the labelmap, so everything derived from it is stale.
+      thumbs.clear(); thumbsBuilt = false; footprintCache.clear();
       enumerateSegments(sg);
-      if (!segments.length) return;             // nothing renderable (empty or whole-grid labels)
+      if (!segments.length) return;             // every segment was empty — nothing to show
       colorTex?.destroy();
       colorTex = undefined;
       makeOverlay(sg);

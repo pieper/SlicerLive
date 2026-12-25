@@ -24,9 +24,14 @@ export interface LayoutOpts {
   reserved?: { x: number; y: number; w: number; h: number }[];  // screen rects cards must stay OUT of (logos, on-screen labels)
   ringGap?: number;          // small gap so a card HUGS just outside its segment (css px)
   keepOutForce?: number;     // outward push strength when a card intrudes on any segment
+  /** Screen centroid of the WHOLE segmentation. Cards are ordered around the ring by the angle of
+   *  their anchor about this point, which is what keeps a label on the same side of the anatomy as
+   *  the thing it names and turns the leaders into a fan instead of a cat's cradle. Defaults to the
+   *  boundary-box centre, which is only the same point for a symmetric case. */
+  fanCenter?: { x: number; y: number };
 }
 
-const DEFAULTS: Required<Omit<LayoutOpts, "keepOuts" | "boundary" | "reserved">> = {
+const DEFAULTS: Required<Omit<LayoutOpts, "keepOuts" | "boundary" | "reserved" | "fanCenter">> = {
   anchorSpring: 26, repulsion: 200, damping: 0.86, maxSpeed: 1600, margin: 8, gap: 10, standoff: 96,
   ringGap: 14, keepOutForce: 40,
 };
@@ -39,6 +44,70 @@ export function seedCards(anchorsPx: { x: number; y: number }[], sizes: { w: num
     const ang = i * GA;
     return { x: a.x + Math.cos(ang) * standoff, y: a.y + Math.sin(ang) * standoff, vx: 0, vy: 0, w: sizes[i].w, h: sizes[i].h };
   });
+}
+
+/** Do two leader lines cross? Proper segment intersection by orientation sign. */
+function segmentsCross(
+  p1: { x: number; y: number }, p2: { x: number; y: number },
+  q1: { x: number; y: number }, q2: { x: number; y: number },
+): boolean {
+  const d = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }) =>
+    Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  const d1 = d(p1, p2, q1), d2 = d(p1, p2, q2), d3 = d(q1, q2, p1), d4 = d(q1, q2, p2);
+  return d1 !== d2 && d3 !== d4 && d1 !== 0 && d2 !== 0 && d3 !== 0 && d4 !== 0;
+}
+
+/** Swap the POSITIONS of card pairs whose leader lines cross (2-opt). Every swap strictly shortens
+ *  the pair's total leader length, so this cannot cycle — the same reason 2-opt terminates on a
+ *  tour. The angular slot ordering already produces a fan in the common case; this cleans up the
+ *  residue, where two anchors at very different depths want the same side of the ring.
+ *  Returns how many swaps it made. */
+export function uncrossLeaders(
+  cards: CardBody[],
+  anchorsPx: { x: number; y: number }[],
+  passes = 4,
+): number {
+  let swaps = 0;
+  for (let p = 0; p < passes; p++) {
+    let moved = 0;
+    for (let i = 0; i < cards.length; i++) {
+      for (let j = i + 1; j < cards.length; j++) {
+        if (!segmentsCross(anchorsPx[i], cards[i], anchorsPx[j], cards[j])) continue;
+        const a = cards[i], b = cards[j];
+        [a.x, b.x] = [b.x, a.x];
+        [a.y, b.y] = [b.y, a.y];
+        a.vx = a.vy = b.vx = b.vy = 0;   // a teleport must not carry the old momentum
+        moved++; swaps++;
+      }
+    }
+    if (!moved) break;
+  }
+  return swaps;
+}
+
+/** Run the sim to its fixed point, then stop it dead. Used the first time a card set is laid out,
+ *  so it is DRAWN already settled instead of animating in from the seed — the arrival animation
+ *  carries no information and reads as noise. Deterministic: fixed step, fixed iteration cap. */
+export function settleLayout(
+  cards: CardBody[],
+  anchorsPx: { x: number; y: number }[],
+  viewport: { w: number; h: number },
+  opts: LayoutOpts = {},
+  maxIters = 600,
+): void {
+  const STEP = 1 / 60;
+  const run = (iters: number) => {
+    for (let i = 0; i < iters; i++) {
+      layoutStep(cards, anchorsPx, viewport, STEP, opts);
+      let ms = 0;
+      for (const c of cards) ms = Math.max(ms, Math.hypot(c.vx, c.vy));
+      if (ms < 1.0) return;
+    }
+  };
+  run(maxIters);
+  // Untangle, then let the sim re-seat the swapped pair before anyone sees it.
+  if (uncrossLeaders(cards, anchorsPx)) run(Math.floor(maxIters / 3));
+  for (const c of cards) { c.vx = 0; c.vy = 0; }
 }
 
 /** One integration step. Mutates `cards` in place. `dt` in seconds (clamped for stability). */
@@ -70,18 +139,36 @@ export function layoutStep(
   // by anchor angle — locality is preserved (neighbours keep neighbouring slots) but no two cards ever
   // target the same point, so they can't stack. Kept for small counts is the direct anchor-direction ring.
   let slotArc: Float64Array | null = null;   // per-card target arc length along the ring perimeter
-  let slotRX = 0, slotRY = 0;
-  if (o.boundary && n > 8) {
-    const bnd = o.boundary, bcx = (bnd.minX + bnd.maxX) / 2, bcy = (bnd.minY + bnd.maxY) / 2;
+  let slotRX = 0, slotRY = 0, slotOriginX = 0, slotOriginY = 0;
+  // Perimeter slots are used whenever there is a boundary — not just for crowded sets. Even four
+  // cards read better fanned in anchor-angle order than parked on whichever side each anchor faces.
+  if (o.boundary && n > 1) {
+    const bnd = o.boundary;
+    const fc = o.fanCenter ?? { x: (bnd.minX + bnd.maxX) / 2, y: (bnd.minY + bnd.maxY) / 2 };
+    const bcx = fc.x, bcy = fc.y;
     slotRX = (bnd.maxX - bnd.minX) / 2 + o.ringGap;
     slotRY = (bnd.maxY - bnd.minY) / 2 + o.ringGap;
-    const P = 2 * (2 * slotRX + 2 * slotRY);
+    // The ring is anchored on the BOX centre; only the ORDER around it comes from the fan centre.
+    const boxCx = (bnd.minX + bnd.maxX) / 2, boxCy = (bnd.minY + bnd.maxY) / 2;
+    slotOriginX = boxCx; slotOriginY = boxCy;
+    let P = 2 * (2 * slotRX + 2 * slotRY);
     const order = Array.from({ length: n }, (_, i) => i)
       .sort((i, j) => Math.atan2(anchorsPx[i].y - bcy, anchorsPx[i].x - bcx) - Math.atan2(anchorsPx[j].y - bcy, anchorsPx[j].x - bcx));
     // Each card claims arc length = its own footprint (+gap); leftover perimeter is shared out EVENLY so
     // cards spread into the free space instead of a wide pair clinging while narrow cards sit with slack.
     const foot = order.map((idx) => Math.max(cards[idx].w, cards[idx].h) + o.gap);
     let total = 0; for (const f of foot) total += f;
+    // The ring has to be big enough to HOLD the cards. Hugging the box is right when the specimen
+    // fills the view, but zoomed out it shrinks to a stamp and every card would be crammed onto a
+    // tiny perimeter — overlapping each other and spilling back over the anatomy. Grow the ring
+    // until its perimeter fits the footprints (capped to the viewport, which is the real limit).
+    if (total > P && P > 0) {
+      const grow = total / P;
+      const maxRX = Math.max(slotRX, viewport.w / 2 - o.margin), maxRY = Math.max(slotRY, viewport.h / 2 - o.margin);
+      slotRX = Math.min(maxRX, slotRX * grow);
+      slotRY = Math.min(maxRY, slotRY * grow);
+      P = 2 * (2 * slotRX + 2 * slotRY);
+    }
     const extra = Math.max(0, P - total) / n;   // even breathing room per card
     slotArc = new Float64Array(n);
     let acc = 0;
@@ -106,7 +193,7 @@ export function layoutStep(
         else if ((s -= W) < H) { rx = RX; ry = -RY + s; nx = 1; ny = 0; }             // right
         else if ((s -= H) < W) { rx = RX - s; ry = RY; nx = 0; ny = 1; }              // bottom
         else { s -= W; rx = -RX; ry = RY - s; nx = -1; ny = 0; }                      // left
-        tx = bcx + rx + nx * halfDiag; ty = bcy + ry + ny * halfDiag;                 // push out so the card clears the box
+        tx = slotOriginX + rx + nx * halfDiag; ty = slotOriginY + ry + ny * halfDiag;  // push out so the card clears the box
       } else {
         // FEW cards: ring in the card's own anchor direction (keeps the leader short).
         let dirx = a.x - bcx, diry = a.y - bcy; let dl = Math.hypot(dirx, diry);

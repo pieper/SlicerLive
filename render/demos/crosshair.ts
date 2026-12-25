@@ -118,6 +118,12 @@ export function mountCrosshair(cfg: {
   getOffset: (orient: Orientation) => number;
   onJump: (ras: Vec3) => void;
   visible?: boolean;
+  /** Override the 3D pick. SceneRenderer.pick() stops where the COMPOSITED front-to-back opacity
+   *  reaches 50%, so on a volume-rendered case it lands on skin or a rib and the crosshair never
+   *  reaches the structure you were aiming at. A host with a labelmap can supply a pick that
+   *  ignores the CT and returns the first SEGMENT along the ray; returning null falls back to the
+   *  composited pick, so pointing at bare anatomy still works. */
+  pick3d?: (u: number, v: number) => Vec3 | null;
 }): Crosshair4up {
   const state = createCrosshair(cfg.visible ?? true);
   const slices = ["axial", "coronal", "sagittal"] as const;
@@ -152,6 +158,10 @@ export function mountCrosshair(cfg: {
   // 3D shift-move → pick (in-flight-guarded); slice shift-move → viewToRas. Both jump + set state.
   let inFlight = false, queued: { u: number; v: number } | null = null;
   const pick3d = async (u: number, v: number) => {
+    // Segment-first: a labelmap ray is synchronous and exact, so try it before paying for a GPU
+    // readback, and only fall back to the composited pick when the ray misses every segment.
+    const seg = cfg.pick3d?.(u, v);
+    if (seg) { state.set(seg); cfg.onJump(seg); return; }
     inFlight = true;
     const ras = await cfg.getScene().pick(u, v);
     inFlight = false;

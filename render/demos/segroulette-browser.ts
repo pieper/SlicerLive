@@ -18,6 +18,8 @@ import type { Box, HandleMeta } from "./roi-widget.ts";
 import { mountAdaptive3d } from "./accum-loop.ts";
 import { buildFontAtlas } from "../sdf-text.ts";
 import { mountSegmentCards } from "../segment-cards.ts";
+import { mountProbeCard, type ProbeCard } from "../probe-cards.ts";
+import { sliceProjector } from "../slice-projector.ts";
 import { installChrome, type VizControl } from "./sl-chrome.ts";
 import { installIdcInfo } from "./idc-info.ts";
 import { createMosaic } from "./mosaic.ts";
@@ -72,10 +74,25 @@ async function main() {
   // Shared Slicer-faithful 3D camera (framedCamera + attachCameraControls), same as every other
   // demo — so the trackball direction and feel are identical everywhere. Reframed on each spin.
   const camera = framedCamera([0, 0, 0], 100);
+  let sliceDt = performance.now();
   const drawSlice = (p: { cell: "axial" | "coronal" | "sagittal"; orient: "axial" | "coronal" | "sagittal" }) => {
     if (!rs || !cv[p.cell].width) return;
     rs.slice.setPlane(p.orient, off[p.cell]);
-    rs.slice.renderToView(cx[p.cell].getCurrentTexture().createView({ format: srgb }), cv[p.cell].width, cv[p.cell].height);
+    // ONE texture view for both passes: the slice fills it, then the probe card composites on top
+    // with loadOp "load". Two getCurrentTexture() calls in a frame return the same texture, but
+    // taking the view once keeps the ordering obvious.
+    const view = cx[p.cell].getCurrentTexture().createView({ format: srgb });
+    rs.slice.renderToView(view, cv[p.cell].width, cv[p.cell].height);
+    const pc = probeCards[p.cell];
+    if (pc && labelsOn) {
+      const now = performance.now(), dt = Math.min(0.05, (now - sliceDt) / 1000);
+      sliceDt = now;
+      // While the force layout is still settling, keep redrawing this cell so the card glides in
+      // rather than freezing mid-flight (slices are otherwise drawn on demand, not on a loop).
+      if (pc.draw(view, cv[p.cell].width, cv[p.cell].height, dpr3, dt)) {
+        requestAnimationFrame(() => drawSlice(p));
+      }
+    }
   };
   // Adaptive 3D rendering (budget × temporal AA), via the shared mountAdaptive3d — the heavy view
   // (colorized 77-segment volumes). Orbiting renders budget-scaled low-res Catmull-Rom-upsampled
@@ -86,6 +103,18 @@ async function main() {
   const cardFont = buildFontAtlas({ sizePx: 44, spread: 6, fontFamily: "Helvetica, \"Helvetica Neue\", Arial, sans-serif" });
   let cardDt = performance.now();
   let labelsOn = true;   // "Segment labels" toggle in the SlicerLive popup (on by default)
+
+  // ---- Segment probe (Andrey Fedorov's request: OHIF-style "what is under my cursor") ---------
+  // Hovering a slice puts ONE label card on that cell, anchored at the voxel under the pointer.
+  // Hovering the 3D view ray-casts to the same >=50%-opacity sample the crosshair pick uses and
+  // narrows the standing card set to just that segment, so a 81-segment case stops being a wall of
+  // tags the moment you point at something. Both read rs.segmentAt(), so 2D and 3D always agree.
+  const probeCards: Record<string, ProbeCard> = {};
+  let lastHit3d: number | null = null;        // segment the 3D ray last found (card OR highlight)
+  // The probed segment must keep its card even when it is not one of the standing cards: with 81
+  // segments only the largest ~15 get one, and a probe that silently named nothing would be worse
+  // than no probe. segCards therefore only ever NARROWS; the dedicated 3D probe card fills the gap.
+  const probeStyle = { scale: 1.15 };
   // Segment label cards over the 3D view — SHARP 2D overlay (stays full-res while the volume moves and
   // temporally settles). Force layout uses the whole-scene screen AABB so cards ring out to the sides,
   // clear of the visible data. (The ray-marched glass-slab CardField path is kept in render/card-field.ts
@@ -100,7 +129,11 @@ async function main() {
       xhair?.redraw();
       const now = performance.now(), dt = (now - cardDt) / 1000; cardDt = now;
       if (!labelsOn) return;   // labels toggled off → don't draw them over the freshly-rendered 3D frame
-      const moving = segCards.draw(cx.threeD.getCurrentTexture().createView({ format: srgb }), cv.threeD.width, cv.threeD.height, dpr3, dt);
+      const view = cx.threeD.getCurrentTexture().createView({ format: srgb });
+      // Standing cards first, then the probe card on top. While probing, segVisible() has already
+      // emptied the standing set, so the two never overlap — this ordering just makes that explicit.
+      let moving = segCards.draw(view, cv.threeD.width, cv.threeD.height, dpr3, dt);
+      if (probeCards.threeD?.draw(view, cv.threeD.width, cv.threeD.height, dpr3, dt)) moving = true;
       if (moving) a3d.draw();   // keep the loop alive while the cards are still gliding
     },
   });
@@ -133,9 +166,93 @@ async function main() {
       return out;
     },
     segVisible: (num) => rs?.isSegmentVisible(num) ?? true,   // hide a segment's card when it's hidden
+    thumbs: (num) => rs?.segmentThumbnails(num) ?? undefined,
   });
   (globalThis as unknown as { __segCards?: unknown }).__segCards = segCards;   // test hook
   (globalThis as unknown as { __rs?: unknown }).__rs = () => rs;   // test hook (current scene)
+  // One probe card per MPR cell, each projected by that cell's slice geometry, plus one for the 3D
+  // cell projected by the shared camera. mountProbeCard holds at most one card, so there is never a
+  // layout fight between the probe and the standing tags.
+  for (const p of planes) {
+    probeCards[p.cell] = mountProbeCard(
+      gpu, srgb, cardFont,
+      () => sliceProjector(() => rs!.slice, p.orient, () => off[p.cell], () => (sliceIx?.spacing(p.orient) ?? 2) / 2),
+      probeStyle,
+    );
+  }
+  probeCards.threeD = mountProbeCard(gpu, srgb, cardFont, () => camera, probeStyle);
+
+  /** Name the segment under a point on a SLICE and park a card on it (or clear). The card is
+   *  tethered to the segment's centroid ON THAT SLICE, not to the cursor: an anchor that follows
+   *  the mouse drags the leader line around the whole structure for no information. The footprint
+   *  bounds become the layout's keep-out, so the card sits outside the segment and off the cursor. */
+  const setSliceProbe = (cell: string, orient: "axial" | "coronal" | "sagittal", ras: Vec3 | null, cursorPx?: { x: number; y: number; r: number }) => {
+    const hit = ras && rs ? rs.segmentAt(ras) : null;
+    if (!hit || !ras || !rs) { probeCards[cell]?.set(null); return null; }
+    const fp = rs.segmentSliceFootprint(hit.num, orient, ras);
+    const anchor = fp?.centroid ?? ras;
+    // The footprint is planar, so its four in-plane corners are the whole keep-out.
+    const k = fp
+      ? ([[fp.lo[0], fp.lo[1], fp.lo[2]], [fp.hi[0], fp.lo[1], fp.lo[2]], [fp.lo[0], fp.hi[1], fp.hi[2]], [fp.hi[0], fp.hi[1], fp.hi[2]]] as Vec3[])
+      : undefined;
+    probeCards[cell]?.set({ anchorRAS: anchor, num: hit.num, name: hit.name, color: hit.color, keepOutRAS: k, cursorPx, thumbs: rs.segmentThumbnails(hit.num) ?? undefined });
+    return hit.num;
+  };
+
+  // 2D: plain hover (no modifier). SHIFT+move belongs to the crosshair, and a held button is a
+  // scroll/pan/zoom drag — probing during either would fight the interaction the user is in.
+  for (const p of planes) {
+    const c = cv[p.cell];
+    c.addEventListener("pointermove", (e) => {
+      if (!rs || e.shiftKey || e.buttons !== 0) return;
+      const r = c.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+      const ras = rs.slice.viewToRas(p.orient, off[p.cell], u, v, r.width / r.height);
+      setSliceProbe(p.cell, p.orient, ras, { x: u * c.width, y: v * c.height, r: 34 * dpr3 });
+      drawSlice(p);
+    });
+    c.addEventListener("pointerleave", () => { setSliceProbe(p.cell, p.orient, null); drawSlice(p); });
+  }
+
+  // 3D: cast the cursor ray through the LABELMAP (rs.segmentAlongRay), not SceneRenderer.pick().
+  // The GPU pick stops at 50% composited opacity, which on a volume-rendered case is skin or a rib
+  // — it would name background almost everywhere. Marching the labels answers the question actually
+  // being asked, and being CPU-synchronous it needs no in-flight guard and never lags the cursor.
+  {
+    const c = cv.threeD;
+    c.addEventListener("pointermove", (e) => {
+      if (!rs || e.shiftKey || e.buttons !== 0) return;
+      const r = c.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      const far = camera.displayToWorldAtDepth(x, y, 1000, r.width, r.height);
+      const o = camera.position;
+      const hit = rs.segmentAlongRay(o, [far[0] - o[0], far[1] - o[1], far[2] - o[2]]);
+      // The standing cards stay up. If the probed segment already has one, just highlight it —
+      // adding a second card for something already labelled is noise, and the highlight is the
+      // cheaper answer to "which of these is under my cursor".
+      lastHit3d = hit?.num ?? null;
+      segCards.setHighlight(hit?.num ?? null);
+      probeCards.threeD?.set(hit && !segCards.has(hit.num)
+        ? {
+          anchorRAS: hit.ras, num: hit.num, name: hit.name, color: hit.color,
+          cursorPx: { x: (x / r.width) * c.width, y: (y / r.height) * c.height, r: 38 * dpr3 },
+          thumbs: rs.segmentThumbnails(hit.num) ?? undefined,
+        }
+        : null);
+      draw3d();
+    });
+    c.addEventListener("pointerleave", () => {
+      segCards.setHighlight(null);
+      probeCards.threeD?.set(null);
+      draw3d();
+    });
+  }
+
+  (globalThis as unknown as { __probeCards?: unknown }).__probeCards = probeCards;   // test hook
+  (globalThis as unknown as { __probe3d?: unknown }).__probe3d = () => lastHit3d;     // test hook
+
   const drawAll = () => { for (const p of planes) drawSlice(p); draw3d(); xhair?.redraw(); };
 
   // SHARED shift-move crosshair pick — same one-call mount every MPR demo uses. Getters keep it
@@ -188,6 +305,7 @@ async function main() {
       get: (num) => rs?.segmentOpacity(num) ?? 1,
       set: (num, o) => { rs?.setSegmentOpacity(num, o); redrawSlices(); draw3d(); xhair?.redraw(); },
       enabled: () => !!(rs?.hasSeg) && ((rs?.segOpacity() ?? 0) > 0 || (rs?.volumeOpacity() ?? 0) > 0),
+      thumbs: (num) => rs?.segmentThumbnails(num) ?? null,
     },
   });
 
@@ -330,6 +448,17 @@ async function main() {
     getCamera: () => camera,
     getOffset: (o) => off[o],
     onJump: jumpAll,
+    // Shift+move in 3D should land on the SEGMENT you are pointing at, not on the skin the volume
+    // render happens to put in front of it. Same labelmap ray the hover probe uses; null (nothing
+    // segmented under the cursor) falls back to the composited pick.
+    pick3d: (u, v) => {
+      if (!rs) return null;
+      const r = cv.threeD.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      const far = camera.displayToWorldAtDepth(u * r.width, v * r.height, 1000, r.width, r.height);
+      const o = camera.position;
+      return rs.segmentAlongRay(o, [far[0] - o[0], far[1] - o[1], far[2] - o[2]])?.ras ?? null;
+    },
   });
 
   // introspection for automated tests

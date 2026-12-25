@@ -54,6 +54,9 @@ export interface SelectControl {
   get: () => string;
   set: (value: string) => void;
 }
+/** Segment count past which the list gets a search box (below it, scanning is faster than typing). */
+const SEG_SEARCH_MIN = 10;
+
 export interface SegInfo { num: number; name: string; color: [number, number, number] }
 export interface SegmentControls {
   list: () => SegInfo[];              // the current case's segments (re-read each time the popup opens)
@@ -63,6 +66,11 @@ export interface SegmentControls {
   /** One line under the list, for something true of the segmentation as a whole rather than of
    *  one segment — e.g. that segments overlap and only the topmost is shown. null = nothing. */
   note?: () => string | null;
+  /** AP + lateral silhouettes of a segment, as RGBA of `size`x`size`. When present, hovering a row
+   *  shows them in a fixed strip under the list — a name like "Vertebra T8" means much less than
+   *  seeing the shape, and a strip that does not move keeps the list from reflowing under the
+   *  cursor. Null for a segment with no voxels. */
+  thumbs?: (num: number) => { ap: Uint8ClampedArray; lat: Uint8ClampedArray; size: number } | null;
 }
 export interface ChromeOpts {
   controls?: VizControl[];                                   // viz toggles (empty → branding only)
@@ -451,10 +459,32 @@ export function installChrome(opts: ChromeOpts): Chrome {
   // ---- per-segment opacity (swatch + tri-state box), rebuilt from the current case on each open ----
   const segHost = document.createElement("div");
   pop.appendChild(segHost);
-  const segRows: { num: number; name: string; box: HTMLElement; color: [number, number, number]; paint: () => void }[] = [];
+  const segRows: { num: number; name: string; row: HTMLElement; box: HTMLElement; color: [number, number, number]; paint: () => void }[] = [];
+  // Filter query for the segment list. Lives outside buildSegments() because the list is rebuilt
+  // on every open and whenever a streaming load attaches more segments — typing must survive that.
+  let segQuery = "";
+  let segSearch: HTMLInputElement | undefined;
+  let segEmpty: HTMLElement | undefined;
+  let segPreviewHook: ((num: number | null, name?: string) => void) | undefined;
+  /** Whole-word-ish substring match, case/separator insensitive: "l kidney" finds "Kidney, left". */
+  const segMatch = (name: string, q: string) => {
+    const hay = name.toLowerCase().replace(/[_,\-/]+/g, " ");
+    return q.split(/\s+/).every((t) => hay.includes(t));
+  };
+  /** Show/hide rows against the current query (no rebuild — the opacity chips keep their state). */
+  function applySegFilter() {
+    const q = segQuery.trim().toLowerCase();
+    let shown = 0;
+    for (const r of segRows) {
+      const hit = !q || segMatch(r.name, q);
+      r.row.style.display = hit ? "flex" : "none";
+      if (hit) shown++;
+    }
+    if (segEmpty) segEmpty.style.display = shown === 0 && q ? "block" : "none";
+  }
   function buildSegments() {
     const S = opts.segments;
-    segRows.length = 0; segHost.innerHTML = "";
+    segRows.length = 0; segHost.innerHTML = ""; segSearch = undefined; segEmpty = undefined;
     if (!S) return;
     const list = S.list();
     const noteText = S.note?.();
@@ -465,6 +495,31 @@ export function installChrome(opts: ChromeOpts): Chrome {
     const wrap = document.createElement("div");
     wrap.style.cssText = "margin-top:6px;border-top:1px solid rgba(255,255,255,.12);padding-top:6px;" +
       (list.length > 6 ? "max-height:210px;overflow-y:auto;" : "");
+    // A whole-body SEG runs to 100+ segments — past about ten, scroll-and-scan stops working and
+    // you need to type the organ. Below that the box is just chrome, so it isn't built at all.
+    if (list.length > SEG_SEARCH_MIN) {
+      const sb = document.createElement("input");
+      sb.type = "search";
+      sb.placeholder = `Search ${list.length} segments`;
+      sb.value = segQuery;
+      sb.spellcheck = false;
+      sb.autocapitalize = "off";
+      sb.setAttribute("aria-label", "Filter segments by name");
+      sb.style.cssText = "box-sizing:border-box;width:100%;margin:0 0 6px;padding:5px 8px;border-radius:7px;" +
+        "border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#eaf6ff;" +
+        "font:500 12.5px -apple-system,system-ui,sans-serif;outline:none;";
+      sb.onfocus = () => { sb.style.borderColor = "rgba(159,233,255,.55)"; };
+      sb.onblur = () => { sb.style.borderColor = "rgba(255,255,255,.16)"; };
+      sb.oninput = () => { segQuery = sb.value; applySegFilter(); };
+      // Keep the viewer's single-key shortcuts (and the help dialog's Esc) out of the text field.
+      sb.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape" && sb.value) { sb.value = ""; segQuery = ""; applySegFilter(); e.preventDefault(); }
+      };
+      sb.onpointerdown = (e) => e.stopPropagation();
+      segSearch = sb;
+      segHost.appendChild(sb);   // outside `wrap`, so it stays put while the rows scroll under it
+    }
     for (const s of list) {
       const row = document.createElement("div");
       row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 2px;";
@@ -481,8 +536,57 @@ export function installChrome(opts: ChromeOpts): Chrome {
       row.appendChild(left); row.appendChild(box);
       const paint = attachOpacity(box, () => S.get(s.num), (o) => { if (!(S.enabled && !S.enabled())) S.set(s.num, o); }, s.color, () => opts.onChange?.());
       wrap.appendChild(row);
-      segRows.push({ num: s.num, name: s.name, box, color: s.color, paint });
+      row.addEventListener("mouseenter", () => segPreviewHook?.(s.num, s.name));
+      segRows.push({ num: s.num, name: s.name, row, box, color: s.color, paint });
     }
+    // Fixed silhouette strip, filled on row hover. Built once per list so hovering never adds or
+    // removes nodes inside the scroller (which would reflow the rows out from under the pointer).
+    let preview: HTMLElement | undefined, previewName: HTMLElement | undefined;
+    const previewCv: HTMLCanvasElement[] = [];
+    if (S.thumbs) {
+      preview = document.createElement("div");
+      preview.style.cssText = "display:none;margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.12);";
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:10px;";
+      for (const label of ["AP", "LAT"]) {
+        const wrap = document.createElement("div");
+        wrap.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:2px;";
+        const cvs = document.createElement("canvas");
+        cvs.width = cvs.height = 64;
+        cvs.style.cssText = "width:58px;height:58px;border-radius:6px;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);";
+        const cap = document.createElement("span");
+        cap.textContent = label;
+        cap.style.cssText = "font:600 9px -apple-system,system-ui,sans-serif;color:rgba(234,246,255,.45);letter-spacing:.06em;";
+        wrap.appendChild(cvs); wrap.appendChild(cap);
+        row.appendChild(wrap); previewCv.push(cvs);
+      }
+      previewName = document.createElement("div");
+      previewName.style.cssText = "flex:1 1 auto;min-width:0;font:600 12px -apple-system,system-ui,sans-serif;color:#eaf6ff;overflow:hidden;text-overflow:ellipsis;";
+      row.appendChild(previewName);
+      preview.appendChild(row);
+    }
+    const showPreview = (num: number | null, name?: string) => {
+      if (!preview || !S.thumbs) return;
+      const t = num == null ? null : S.thumbs(num);
+      if (!t) { preview.style.display = "none"; return; }
+      preview.style.display = "block";
+      if (previewName) previewName.textContent = name ?? "";
+      for (const [i, buf] of [t.ap, t.lat].entries()) {
+        const g = previewCv[i].getContext("2d");
+        if (!g) continue;
+        previewCv[i].width = previewCv[i].height = t.size;
+        g.clearRect(0, 0, t.size, t.size);
+        g.putImageData(new ImageData(buf.slice(), t.size, t.size), 0, 0);
+      }
+    };
+    segPreviewHook = showPreview;
+
+    const none = document.createElement("div");
+    none.textContent = "No segment matches that name.";
+    none.style.cssText = "display:none;padding:6px 2px;color:rgba(234,246,255,.55);" +
+      "font:500 12px -apple-system,system-ui,sans-serif;";
+    wrap.appendChild(none);
+    segEmpty = none;
     if (noteText) {
       const n = document.createElement("div");
       n.textContent = noteText;
@@ -490,7 +594,10 @@ export function installChrome(opts: ChromeOpts): Chrome {
         "color:#ffc454;font:500 11.5px -apple-system,system-ui,sans-serif;line-height:1.35;";
       wrap.appendChild(n);
     }
+    wrap.addEventListener("mouseleave", () => segPreviewHook?.(null));
     segHost.appendChild(wrap);
+    if (preview) segHost.appendChild(preview);
+    applySegFilter();
     paintSegments();
   }
   function paintSegments() {
@@ -546,7 +653,12 @@ export function installChrome(opts: ChromeOpts): Chrome {
     pop.style.right = Math.round(globalThis.innerWidth - b.right) + "px";
     pop.style.opacity = "1"; pop.style.pointerEvents = "auto"; pop.style.transform = "translateY(0)";
   };
-  const hide = () => { pop.style.opacity = "0"; pop.style.pointerEvents = "none"; pop.style.transform = "translateY(-6px)"; };
+  const hide = () => {
+    // Typing in the segment search means the pointer is off the popup; a hover-out must not close
+    // it mid-query. An outside CLICK still does (onDocDown blurs nothing but calls hide()).
+    if (segSearch && document.activeElement === segSearch) return;
+    pop.style.opacity = "0"; pop.style.pointerEvents = "none"; pop.style.transform = "translateY(-6px)";
+  };
   let pinned = false;
   // The opening state (openOnLoad): ends the first time the pointer leaves the popup, and until then
   // nothing else closes it.
@@ -561,6 +673,7 @@ export function installChrome(opts: ChromeOpts): Chrome {
     const t = e.target as Node;
     if (logo.contains(t) || pop.contains(t)) return;
     if (startOpen) return;      // the opening state survives a drag on the scene
+    segSearch?.blur();          // else the focus guard in hide() would veto an outside click
     pinned = false; hide();
   };
   document.addEventListener("pointerdown", onDocDown, true);
