@@ -19,7 +19,7 @@ SlicerLive is a WebGPU-native viewer and app framework driven by a reactive, MRM
 - **Apps.** The Slicer app, SEGRoulette, Basic Image Review (with DICOMweb and Google Cloud
   Healthcare sources), colorize, the PET/CT tools, and the gallery at `pieper.github.io/live`.
 - **Architecture as a test.** `explorer/` derives the layer model from the code and fails when an
-  import points up a layer; the count is 68 and may only go down.
+  import points up a layer; the count is 67 and may only go down.
 
 ## Decisions (2026-12-25)
 
@@ -39,12 +39,14 @@ SlicerLive is a WebGPU-native viewer and app framework driven by a reactive, MRM
 
 1. **MRCOM conformance in CI** (task 23), then **Label Map Segmentation** (task 14d) once §9.9 picks
    a transfer syntax. [`MRCOM-PLAN.md`](MRCOM-PLAN.md).
-2. **`sl` on LiveScene**, then per-view layers, link groups, several segmentations, markup tools.
+2. **`sl`, now on LiveScene** (done 2026-12-25): share one volume field between the slice and 3D
+   managers (each load holds the voxels twice today), make `sl.scene` an mrson document and a
+   LiveSync peer, then per-view layers, link groups, several segmentations, markup tools.
    [`../api/README.md`](../api/README.md).
 3. **Gallery kept current with main**: every page rebuilt from the same commit.
 4. **The TypeScript-native DICOM catalog** (MRCOM M4) and the browser study browser (M5).
 5. **The Slicer MRCOM plugin** (M2).
-6. **Bring the upward-import count down from 68**, starting with the 30 `render -> app` imports,
+6. **Bring the upward-import count down from 67**, starting with the 30 `render -> app` imports,
    most of them from `render/test/` into `render/demos/`.
 
 ## On hold, awaiting a decision
