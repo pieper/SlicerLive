@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlicerLive architecture explorer</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0d12; --panel: #12151c; --line: #232836; --text: #d8dee9; --dim: #8b95a8; --accent: #6fb1ff; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; grid-template-columns: 1fr minmax(340px, 30vw); }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header b { font-size: 14px; }
+  select, input[type=search], button { font: inherit; color: var(--text); background: #1a1f2a; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  label { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); }
+  #legend { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+  #legend button { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; font-size: 13px; }
+  #legend button.on { border-color: #fff; }
+  .sw { width: 10px; height: 10px; border-radius: 2px; }
+  #views { position: relative; min-width: 0; min-height: 0; }
+  #stage, #flat, #classes { position: absolute; inset: 0; }
+  #stage { display: flex; }
+  .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.on { background: #2b4a75; border-color: #6fb1ff; color: #fff; }
+  .pane { position: relative; flex: 1 1 0; min-width: 0; border-right: 1px solid var(--line); }
+  .pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .pane .over { pointer-events: none; }
+  .pane-title { position: absolute; left: 12px; top: 10px; font-weight: 600; font-size: 15px; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  #side { display: grid; grid-template-rows: minmax(120px, 42%) auto 1fr; min-height: 0; background: var(--panel); }
+  #info { overflow: auto; padding: 10px 14px; }
+  #info h3 { margin: 0 0 4px; font-size: 16px; } #info h4 { margin: 12px 0 4px; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
+  #info p { margin: 4px 0; } #info code { font-size: 12px; color: #b7c4dc; }
+  #info a { color: var(--accent); cursor: pointer; } #info a:hover { text-decoration: underline; }
+  #info table { border-collapse: collapse; } #info td { padding: 1px 8px 1px 0; }
+  .n { color: var(--dim); font-variant-numeric: tabular-nums; font-weight: 400; }
+  .links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .chip { display: inline-block; padding: 0 7px; border-radius: 9px; color: #0b0d12; font-size: 11px; font-weight: 600; }
+  .exp { cursor: pointer; font: 12px ui-monospace, Menlo, monospace; padding: 1px 0; } .exp:hover { color: var(--accent); } .exp i { color: var(--dim); font-style: normal; }
+  .bad, .bad a { color: #ff6b6b !important; }
+  #code-title { padding: 5px 14px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--dim); font: 12px ui-monospace, Menlo, monospace; }
+  #code { margin: 0; overflow: auto; position: relative; font: 12.5px/1.5 ui-monospace, Menlo, monospace; white-space: pre; tab-size: 2; padding: 6px 0; }
+  #code div { padding-right: 12px; }
+  #code .ln { display: inline-block; width: 4.2em; padding-right: 1em; text-align: right; color: #4d566a; user-select: none; }
+  #code .hit { background: #2a3a55; }
+  #code .go { cursor: pointer; box-shadow: inset 3px 0 0 var(--accent); } #code .go:hover { background: #1c2535; }
+  #status { color: #ff8a8a; }
+</style>
+</head>
+<body>
+<header>
+  <b>SlicerLive architecture</b>
+  <select id="appA" title="Light what this app uses"></select>
+  <select id="appB" title="Compare with a second app, same layout"></select>
+  <span class="seg" title="How to draw it">
+    <button data-mode="layers">Layers</button><button data-mode="classes">Classes</button><button data-mode="apps">Apps</button><button data-mode="matrix">Matrix</button><button data-mode="stack">3D stack</button>
+  </span>
+  <span id="presets">
+    <button data-preset="stack">Stack</button>
+    <button data-preset="front">Front</button>
+    <button data-preset="top">Top</button>
+  </span>
+  <label><input type="checkbox" id="up"><span id="upLabel">Upward imports</span></label>
+  <input type="search" id="find" placeholder="Find a block…" size="16">
+  <span id="status">loading…</span>
+  <div id="legend" title="Click a layer to look at it alone"></div>
+</header>
+<main id="views"><div id="stage"></div><div id="flat"></div><div id="classes"></div></main>
+<aside id="side">
+  <div id="info"></div>
+  <div id="code-title"></div>
+  <pre id="code"></pre>
+</aside>
+<script type="module" src="dist/explorer.js"></script>
+</body>
+</html>
