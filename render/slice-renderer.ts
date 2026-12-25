@@ -418,7 +418,7 @@ export class SliceRenderer {
   /** Colour LUTs over the W/L ramp for the background (row 0) and foreground (row 1): 256 rgba8 entries
    *  each, or null for the grayscale ramp. */
   setLayerLUTs(bg: Uint8Array | null, fg: Uint8Array | null) {
-    if (!bg && !fg) { this.lutTex = undefined; this.u[35] = 0; this.u[58] = 0; if (this.scalarTex) this.rebind(); return; }
+    if (!bg && !fg) { this.lutTex = undefined; this.u[35] = 0; this.u[74] = 0; if (this.scalarTex) this.rebind(); return; }
     if (!this.lutTex) this.lutTex = this.dev.createTexture({ size: [256, 2], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     const gray = new Uint8Array(256 * 4); for (let i = 0; i < 256; i++) { gray[i * 4] = gray[i * 4 + 1] = gray[i * 4 + 2] = i; gray[i * 4 + 3] = 255; }
     this.dev.queue.writeTexture({ texture: this.lutTex, origin: [0, 0] }, bg ?? gray, { bytesPerRow: 256 * 4 }, [256, 1]);
