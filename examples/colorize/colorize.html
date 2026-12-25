@@ -54,9 +54,9 @@
 </style>
 
 <header>
-  <h1>SlicerLive · colorize volume<small>CT tinted by 86 TotalSegmentator structures</small></h1>
+  <h1>SlicerLive · <span id="title-main">colorize volume</span><small id="title-sub">CT tinted by 86 TotalSegmentator structures</small></h1>
   <div class="group">
-    <label for="preset" style="opacity:.6">CT preset</label>
+    <label for="preset" id="preset-label" style="opacity:.6">CT preset</label>
     <select id="preset"></select>
   </div>
   <span id="hint">⌘/ctrl-click the SlicerLive badge for organ groups · shift+move to pick</span>
@@ -92,4 +92,12 @@
   </div>
 </div>
 
-<script type="module" src="colorize.js?v=20260818c"></script>
+<!-- To run this page against your own dataset (the output of prep.py or prep_nrrd.py, hosted
+     anywhere static + CORS-enabled — a GitHub Pages site works), put its URL here or open the
+     page with ?data=<url>/. Empty = the SlicerLive NLST demo streamed from JS2. -->
+<script>
+  globalThis.COLORIZE_DATA = "";
+  // The popup's dataset menu; empty = the SlicerLive examples (human CT, mouse embryo).
+  globalThis.COLORIZE_DATASETS = [];
+</script>
+<script type="module" src="colorize.js?v=20260918b"></script>

@@ -24,17 +24,17 @@ row axis before it indexes the CT grid. This fails SILENTLY if you skip it — t
 land on plausible-looking but wrong anatomy — so prep.py asserts on mean HU per label at
 the end (liver ~60 HU, lung ~-850, bone >300). Do not remove that check.
 """
-import argparse, io, json, os, sys, urllib.parse, urllib.request, zlib
+import argparse, io, json, os, sys, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pydicom
+from prep_common import CHUNK, write_zarr, downsample_scalar, downsample_labels
 
 S3 = "https://idc-open-data.s3.us-east-1.amazonaws.com"
 NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 CT_UUID  = "54f72056-5619-4843-93ff-9d468e74eb6c"   # NLST 218750, 512x512x299 @ 0.566/1.25 mm
 SEG_UUID = "af5c1dc6-31dd-4d9d-89e3-57d5e9da4e00"   # TotalSegmentator v1.5.6, 86 segments
-CHUNK = 64
 
 # Segment groups. Every one of the 86 segments belongs to exactly one group (asserted below),
 # so a group slider always accounts for everything on screen.
@@ -143,49 +143,6 @@ def cielab_to_rgb(v):
     return tuple(int(round(255 * min(1, max(0, g(c))))) for c in (R, G, B))
 
 
-def downsample(hu, lab, D):
-    """CT by box mean (also denoises); labels by majority vote, so thin ribs survive."""
-    if D == 1:
-        return hu, lab
-    nz, ny, nx = (s // D * D for s in hu.shape)
-    h = hu[:nz, :ny, :nx].reshape(nz // D, D, ny // D, D, nx // D, D)
-    hu2 = h.mean(axis=(1, 3, 5)).astype(np.int16)
-    l = lab[:nz, :ny, :nx].reshape(nz // D, D, ny // D, D, nx // D, D).transpose(0, 2, 4, 1, 3, 5)
-    l = l.reshape(nz // D, ny // D, nx // D, D ** 3)
-    # majority vote ignoring background unless the block is entirely background
-    out = np.zeros(l.shape[:3], np.uint8)
-    flat = l.reshape(-1, D ** 3)
-    nz_any = (flat > 0).any(axis=1)
-    idx = np.where(nz_any)[0]
-    for chunkstart in range(0, len(idx), 1_000_000):
-        sel = idx[chunkstart:chunkstart + 1_000_000]
-        block = flat[sel]
-        block = np.where(block == 0, 255, block)          # park background out of the way
-        cnt = np.apply_along_axis(lambda r: np.bincount(r, minlength=256)[:255].argmax(), 1, block)
-        out.reshape(-1)[sel] = cnt
-    return hu2, out
-
-
-def write_zarr(outdir, name, vol, dtype):
-    nz, ny, nx = vol.shape
-    grid = [-(-nz // CHUNK), -(-ny // CHUNK), -(-nx // CHUNK)]
-    d = os.path.join(outdir, "blobs", f"{name}.zarr", "0")
-    os.makedirs(d, exist_ok=True)
-    written = 0
-    for kk in range(grid[0]):
-        for jj in range(grid[1]):
-            for ii in range(grid[2]):
-                c = np.zeros((CHUNK, CHUNK, CHUNK), vol.dtype)
-                z0, y0, x0 = kk * CHUNK, jj * CHUNK, ii * CHUNK
-                sub = vol[z0:z0 + CHUNK, y0:y0 + CHUNK, x0:x0 + CHUNK]
-                c[:sub.shape[0], :sub.shape[1], :sub.shape[2]] = sub
-                blob = zlib.compress(c.tobytes(), 6)
-                open(os.path.join(d, f"{kk}.{jj}.{ii}"), "wb").write(blob)
-                written += len(blob)
-    print(f"  {name}: {nx}x{ny}x{nz} -> {grid[0]*grid[1]*grid[2]} chunks, {written/1048576:.1f} MB")
-    return {"dir": f"{name}.zarr", "dataset": "0", "shape": [nz, ny, nx],
-            "chunks": [CHUNK] * 3, "chunkGrid": grid, "dtype": dtype, "bytes": written}
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -211,7 +168,7 @@ def main():
     print(f"cropped to {hu.shape[2]}x{hu.shape[1]}x{hu.shape[0]}")
 
     if a.down > 1:
-        hu, lab = downsample(hu, lab, a.down)
+        hu, lab = downsample_scalar(hu, a.down), downsample_labels(lab, a.down)
         m = m @ np.diag([a.down, a.down, a.down, 1.0])
         print(f"downsampled x{a.down} -> {hu.shape[2]}x{hu.shape[1]}x{hu.shape[0]}")
 

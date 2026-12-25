@@ -47,7 +47,8 @@ Do not remove that check.
 
 `prep.py` writes `data/blobs/ct.zarr` (int16 HU, 60.9 MB), `data/blobs/labels.zarr` (uint8 segment
 numbers, 0.6 MB) and `data/colorize.json` (geometry, palette, groups). Full resolution: the label
-volume compresses to under a megabyte, so there is nothing to gain by downsampling.
+volume compresses to under a megabyte, so there is nothing to gain by downsampling. The zarr writer,
+crop and downsampling live in `prep_common.py`, shared with `prep_nrrd.py` below.
 
 **`data/` is gitignored.** The published page streams from the public, CORS-enabled JS2 container:
 
@@ -57,6 +58,44 @@ To re-upload after regenerating, get a token with the `CIS230102_IU` application
 `~/.config/openstack/clouds.yaml` and PUT each file under `slicerlive/colorize/`; the container
 already carries `X-Container-Read: .r:*,.rlistings` and `Access-Control-Allow-Origin: *`.
 `?data=<url>` repoints the page.
+
+## Your own volume + segmentation (e.g. a MorphoDepot repository)
+
+The page is data-agnostic: everything it shows comes from `colorize.json`. `prep_nrrd.py` builds
+that from any NRRD volume plus a Slicer `.seg.nrrd` (or a plain labelmap), and knows MorphoDepot's
+layout — the `source_volume` pointer, `baseline.seg.nrrd`, `MorphoDepotAccession.json` and the
+README's DOI:
+
+    pip install numpy
+    python3 prep_nrrd.py --morphodepot MorphoDepot/mus-musculus-E15      # -> data/mus-musculus-E15/
+    python3 prep_nrrd.py --volume scan.nrrd --seg scan.seg.nrrd --out data/myscan
+    deno run -A serve.ts 8778   # http://localhost:8778/colorize.html?data=data/mus-musculus-E15/
+
+What it does: resamples the segmentation onto the volume grid (nearest neighbour, so a cropped or
+differently-spaced `.seg.nrrd` lands where it belongs; 4-D multi-layer segmentations are flattened),
+crops to the specimen (labels plus everything above background — `--crop labels|none`), downsamples
+to fit a laptop GPU (`--down`, default auto ≈ 64 M voxels; scalars by box mean, labels by majority
+vote so thin structures survive) and writes the same `blobs/{ct,labels}.zarr` + manifest as `prep.py`.
+The E15 mouse embryo (594×1046×738 µCT, 50 segments) comes out as 178×354×242 and 6 MB of blobs.
+
+Micro-CT is not in Hounsfield units, so such a manifest points the page at the SlicerMorph presets
+(`diceCT_16`, `Bat-8bit`, `Skin`, …, fetched from [SlicerMorph/VPs](https://github.com/SlicerMorph/VPs)
+and stretched onto the volume's observed range) instead of Slicer's CT presets; `--presets ct` keeps
+the CT ones for a scan that is in HU. Segment names and colours come from the `.seg.nrrd` header;
+"left X" / "right X" share a slider, and `--groups groups.json` hand-curates the sliders
+(`{"Brain": ["pons", "midbrain"], "Skin": {"segments": [...], "opacity": 0.2}}`). `--view`,
+`--context`, `--title` and `--subtitle` tune the first impression.
+
+**Deploying** needs no rebuild of `colorize.js`. Host the output directory anywhere static and
+CORS-enabled — the JS2 bucket, or simply a GitHub Pages site — and either open the published page
+with `?data=<that url>/`, or copy `colorize.html` + `colorize.js` next to the data and set
+`COLORIZE_DATA` in the html. The popup's **Dataset** menu lists the published examples (the NLST
+CT and, with Murat Maga's permission, the E15 mouse embryo at
+`…/slicerlive/colorize/mus-musculus-E15/`); a copy of the html can list its own via
+`COLORIZE_DATASETS`, and picking one reloads the page with `?data=` set. The manifest carries the title, subtitle and credit links, so the
+page names the dataset, its DOI and its licence. Check the licence before publishing: MorphoDepot
+repositories are CC BY 4.0 or CC BY-NC 4.0 (in `MorphoDepotAccession.json`), and the page shows
+whichever it finds.
 
 ## Why the RGBA is composed in the shader
 

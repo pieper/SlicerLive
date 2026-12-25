@@ -1,6 +1,8 @@
 // Colorize-volume demo — browser entry.
 //
-// One NLST chest/abdomen CT plus its 86-structure TotalSegmentator label volume, rendered as a
+// By default one NLST chest/abdomen CT plus its 86-structure TotalSegmentator label volume; with
+// `?data=<url>/` (or COLORIZE_DATA in the html) any prep.py / prep_nrrd.py output, e.g. a
+// MorphoDepot specimen — the header, credits and presets follow the manifest. Rendered as a
 // single ColorizeField. The RGBA is composed per sample in the shader rather than baked, which
 // is what makes the popup's group sliders live: fading "all vertebrae" is a 1 KB palette write,
 // not a re-bake of a 55-million-voxel volume.
@@ -12,7 +14,7 @@
 //   - Organ groups — one opacity slider per group, covering all 86 segments between them
 
 import { initDevice } from "../../render/device.ts";
-import { buildColorizeScene, type ColorizeScene } from "./colorize-scene.ts";
+import { buildColorizeScene, type ColorizeScene, type Manifest } from "./colorize-scene.ts";
 import { slicerDefaultOffset01 } from "../../render/slice-renderer.ts";
 import { SliceInteractor } from "../../render/slice-interactor.ts";
 import { VtkCamera } from "../../render/vtk-camera.ts";
@@ -24,7 +26,6 @@ import { mountCrosshair } from "../../render/demos/crosshair.ts";
 import { attachWidgetControls, type Handle } from "../../render/demos/widget-control.ts";
 import { installChrome, type VizControl } from "../../render/demos/sl-chrome.ts";
 import type { Box, HandleMeta } from "../../render/demos/roi-widget.ts";
-import { CT_PRESET_NAMES } from "./ct-presets.ts";
 import type { Vec3 } from "../../render/mat4.ts";
 
 type Cell = "axial" | "coronal" | "sagittal" | "threeD";
@@ -47,10 +48,57 @@ for (const n of NAMES) {
   });
 }
 
-// `?data=data/` runs against a local prep.py output; the published page streams from the
-// public CORS-enabled JS2 container so the gallery repo carries no imaging data.
-const DATA_BASE = new URLSearchParams(location.search).get("data") ??
-  "https://js2.jetstream-cloud.org:8001/swift/v1/slicerlive/colorize/";
+// Where the data lives, in order of precedence: `?data=<url>/` (a local prep output such as
+// `data/`, or any CORS-enabled host), then COLORIZE_DATA set in the html (how a copy of this page
+// is pointed at its own dataset without rebuilding colorize.js), then the public JS2 container
+// the published page streams from, so the gallery repo carries no imaging data.
+const withSlash = (u: string) => (u.endsWith("/") ? u : u + "/");
+const JS2 = "https://js2.jetstream-cloud.org:8001/swift/v1/slicerlive/colorize/";
+const html = globalThis as unknown as { COLORIZE_DATA?: string; COLORIZE_DATASETS?: { label: string; url: string }[] };
+const DATA_BASE = withSlash(new URLSearchParams(location.search).get("data") || html.COLORIZE_DATA || JS2);
+
+// The datasets the popup offers. Picking one reloads the page with `?data=` set to it — the
+// scene is built around one volume, and a reload is the honest way to swap it (and leaves a
+// URL that can be shared). A copy of the html can supply its own list via COLORIZE_DATASETS.
+interface Dataset { label: string; url: string }
+const DATASETS: Dataset[] = (html.COLORIZE_DATASETS?.length ? html.COLORIZE_DATASETS : [
+  { label: "Human chest CT · 86 TotalSegmentator structures (IDC, NLST)", url: JS2 },
+  { label: "Mouse embryo E15 · 50 structures, micro-CT (MorphoDepot)", url: JS2 + "mus-musculus-E15/" },
+]).map((d) => ({ label: d.label, url: withSlash(d.url) }));
+if (!DATASETS.some((d) => d.url === DATA_BASE)) DATASETS.push({ label: `custom · ${DATA_BASE}`, url: DATA_BASE });
+const gotoDataset = (url: string) => {
+  if (url === DATA_BASE) return;
+  const u = new URL(location.href);
+  if (url === withSlash(html.COLORIZE_DATA || JS2)) u.searchParams.delete("data"); else u.searchParams.set("data", url);
+  location.href = u.toString();
+};
+
+// The manifest comes first so the page can say what it is loading. Its optional fields (title,
+// subtitle, credits — written by prep_nrrd.py) replace the NLST texts baked into the html; the
+// NLST manifest has none, and the html stays as is.
+const manifest = await (await fetch(DATA_BASE + "colorize.json")).json() as Manifest;
+const nSeg = manifest.segments.length;
+const isVp = manifest.presets?.family === "vp";
+if (manifest.title) {
+  const [mz, my, mx] = manifest.ct.shape;
+  document.title = `SlicerLive · ${manifest.title}`;
+  $("title-main").textContent = manifest.title;
+  $("title-sub").textContent = manifest.subtitle ?? `${nSeg} segments`;
+  $("loadtitle").textContent = "Loading the volume…";
+  $("loadsub").textContent = `${mx}×${my}×${mz} ${manifest.source.modality ?? "volume"} + ${nSeg}-segment label volume`;
+  $("hint").textContent = "⌘/ctrl-click the SlicerLive badge for structures · shift+move to pick";
+  if (manifest.credits) {
+    const c = $("credits");
+    const src = c.querySelector("a:last-child")!;    // keep the SlicerLive source link
+    c.replaceChildren(...manifest.credits.map((k) => {
+      const a = document.createElement("a");
+      a.textContent = k.label;
+      if (k.url) { a.href = k.url; a.target = "_blank"; a.rel = "noopener"; }
+      return a;
+    }), src);
+  }
+}
+if (isVp) $("preset-label").textContent = "VR preset";
 
 // Download progress. Two streams: the segmentation (~0.6 MB, first, so it can render while you
 // wait) then the CT (~61 MB). Both get the bar, because a bar that only starts moving after the
@@ -90,16 +138,18 @@ const onProgress = (p: { bytes: number; total: number; what: "ct" | "labels"; do
 };
 
 status("loading segmentation…");
-const sc: ColorizeScene = await buildColorizeScene(gpu, DATA_BASE, srgb, onProgress);
+const sc: ColorizeScene = await buildColorizeScene(gpu, DATA_BASE, srgb, onProgress, manifest);
 
 // The scene resolves as soon as the LABELS are in: the segmentation renders as flat coloured
 // surfaces straight away and the CT fills in underneath it.
-loadTitle.textContent = "Streaming the CT…";
-loadSub.textContent = "86 structures are already rendered as surfaces — the CT adds the anatomy behind them";
+const vol = manifest.title ? "volume" : "CT";
+loadTitle.textContent = `Streaming the ${vol}…`;
+loadSub.textContent = `${nSeg} structures are already rendered as surfaces — the ${vol} adds the anatomy behind them`;
 sc.ctReady.then(() => {
   loadWrap.classList.add("done");
   setTimeout(() => { loadWrap.style.display = "none"; }, 600);
   status(readyMsg());
+  chrome.refresh();     // the "Unlabelled body" chip was drawn at opacity 0, before the scalars landed
   drawSlices();
   draw3d();
 });
@@ -125,11 +175,20 @@ const drawSlices = () => { for (const o of SLICES) drawPlane(o); };
 // ---- 3D ---------------------------------------------------------------------------------
 const camera = VtkCamera.slicerDefault();
 camera.focalPoint = [...sc.center] as Vec3;
-// +y is anterior in RAS, so this looks at the front of the patient — heart, liver and the
-// front of the rib cage. From -y you get the spine and scapulae, which reads as the back of a
-// skeleton rather than a body.
-camera.position = [sc.center[0], sc.center[1] + sc.radius * 2.4, sc.center[2]] as Vec3;
-camera.viewUp = [0, 0, 1];
+// +y is anterior in RAS, so the default looks at the front of the patient — heart, liver and
+// the front of the rib cage. From -y you get the spine and scapulae, which reads as the back of
+// a skeleton rather than a body. A manifest can start on another side (prep_nrrd.py --view).
+const VIEW_DIR: Record<string, Vec3> = {
+  anterior: [0, 1, 0], posterior: [0, -1, 0], left: [-1, 0, 0], right: [1, 0, 0],
+  superior: [0, 0, 1], inferior: [0, 0, -1],
+};
+const vdir = VIEW_DIR[manifest.view ?? "anterior"] ?? VIEW_DIR.anterior;
+camera.position = [
+  sc.center[0] + vdir[0] * sc.radius * 2.4,
+  sc.center[1] + vdir[1] * sc.radius * 2.4,
+  sc.center[2] + vdir[2] * sc.radius * 2.4,
+] as Vec3;
+camera.viewUp = vdir[2] ? [0, 1, 0] : [0, 0, 1];
 camera.viewAngle = 30;
 
 const a3d = mountAdaptive3d({
@@ -229,7 +288,7 @@ attachCameraControls(cv.threeD, camera, { onChange: draw3d });
 
 // ---- header preset picker (mirrors the popup combobox) --------------------------------------
 const presetSel = $("preset") as HTMLSelectElement;
-for (const n of CT_PRESET_NAMES) {
+for (const n of sc.presetNames) {
   const o = document.createElement("option");
   o.value = n; o.textContent = n;
   presetSel.appendChild(o);
@@ -276,9 +335,15 @@ const groupControls: VizControl[] = sc.groups.map((g) => ({
 const chrome = installChrome({
   anchor: cv.threeD.parentElement ?? undefined,
   selects: [{
-    label: "CT transfer function",
+    label: "Dataset",
+    section: "Dataset",
+    options: DATASETS.map((d) => ({ value: d.url, label: d.label })),
+    get: () => DATA_BASE,
+    set: gotoDataset,
+  }, {
+    label: isVp ? "Volume rendering preset" : "CT transfer function",
     section: "Volume rendering",
-    options: CT_PRESET_NAMES.map((n) => ({ value: n, label: n })),
+    options: sc.presetNames.map((n) => ({ value: n, label: n })),
     get: () => sc.presetName(),
     set: (v) => applyPreset(v),
   }],
@@ -307,17 +372,19 @@ const chrome = installChrome({
   onChange: () => { drawSlices(); draw3d(); },
 });
 
-applyPreset("CT-Soft-Tissue");
+applyPreset(sc.presetName());
 requestAnimationFrame(() => {
   resize();
   converge(8);
-  status(`${sc.segments.length} structures as surfaces · CT streaming…`);
+  status(`${sc.segments.length} structures as surfaces · ${vol} streaming…`);
 });
 
 function readyMsg() {
   const s = sc.manifest.source;
-  return `NLST ${s.patientID} · ${sc.dims[0]}×${sc.dims[1]}×${sc.dims[2]} · ` +
-    `${sc.segments.length} TotalSegmentator structures in ${sc.groups.length} groups`;
+  const what = sc.manifest.title ?? `NLST ${s.patientID}`;
+  const kind = sc.manifest.title ? "segments" : "TotalSegmentator structures";
+  return `${what} · ${sc.dims[0]}×${sc.dims[1]}×${sc.dims[2]} · ` +
+    `${sc.segments.length} ${kind} in ${sc.groups.length} groups`;
 }
 
 // Dev hook — a CDP driver asserts on real state instead of eyeballing screenshots.
@@ -338,6 +405,8 @@ function readyMsg() {
     sizes: Object.fromEntries(NAMES.map((n) => [n, [cv[n].width, cv[n].height]])),
   }),
   setPreset: applyPreset,
+  datasets: () => DATASETS.map((d) => d.url),
+  gotoDataset,
   setGroupOpacity: (g: string, o: number) => { sc.setGroupOpacity(g, o); draw3d(); },
   setContextOpacity: (o: number) => { sc.setContextOpacity(o); draw3d(); },
   setCrop: (on: boolean) => { sc.setCropEnabled(on); chrome.refresh(); draw3dNow(); },
