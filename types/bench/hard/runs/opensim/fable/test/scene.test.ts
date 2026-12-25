@@ -7,7 +7,7 @@ import { parseOsim } from "../opensim.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
-const D = "/Users/pieper/slicer/SlicerLive/types/bench/hard/data/opensim/";
+const D = new URL("../../../../data/opensim/", import.meta.url).pathname;
 Deno.test("MusculoskeletalModel + Motion in a scene", () => {
   const reg = coreRegistry(), live = new LiveScene("http://x/", []), ops: Any[] = [];
   live.subscribe((c: Any) => { if (c.op) ops.push(JSON.parse(JSON.stringify(c.op))); });

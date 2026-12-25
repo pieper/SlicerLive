@@ -1,6 +1,6 @@
 // T1: the Spatial Registration writer. The RAS->LPS conjugation is the part that would be wrong in
 // a way no validator catches, so it carries most of the weight here.
-import { assert, assertAlmostEquals, assertEquals, assertRejects } from "jsr:@std/assert@1";
+import { assertAlmostEquals, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import {
   IDENTITY_4X4,
   rasToLpsMatrix,

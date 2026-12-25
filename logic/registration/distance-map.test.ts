@@ -19,7 +19,8 @@ function shape(shift: Vec3 = [0, 0, 0], rotDeg = 0): Uint8Array {
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
         // Undo the motion, then test membership of the canonical L.
-        let x = i - c[0] - shift[0] / SP[0], y = j - c[1] - shift[1] / SP[1], z = k - c[2] - shift[2] / SP[2];
+        let x = i - c[0] - shift[0] / SP[0], y = j - c[1] - shift[1] / SP[1];
+        const z = k - c[2] - shift[2] / SP[2];
         const rx = cs * x + sn * y, ry = -sn * x + cs * y;
         x = rx; y = ry;
         const inLong = x >= -9 && x <= 9 && y >= -3 && y <= 3 && z >= -3 && z <= 3;

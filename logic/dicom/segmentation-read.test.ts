@@ -1,6 +1,6 @@
 // T1: reading back what we write, and reading it the way the STANDARD says rather than the way we
 // happen to emit it — frames are placed by their own position, in deliberately shuffled order.
-import { assert, assertAlmostEquals, assertEquals, assertRejects } from "jsr:@std/assert@1";
+import { assertAlmostEquals, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { writeDicomSegOnGrid } from "./segmentation-grid.ts";
 import { writeDicomReg } from "./registration.ts";
 import { readDicomReg, readDicomSeg } from "./segmentation-read.ts";
