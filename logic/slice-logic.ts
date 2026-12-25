@@ -27,6 +27,17 @@ export function fitFovToVolume(orient: Orientation, rasLo: Vec3, rasHi: Vec3, ij
   return [fovX, fovY, slab];
 }
 
+/** As fitFovToVolume, but the WHOLE box is inside the view whatever its shape: the limiting axis fills
+ *  the window and the other has margin. Slicer's rule above fits to the smaller window dimension, which
+ *  crops a volume that is wider than the window is (a thin slab seen from the side); a page that shows
+ *  one image in views of any shape wants this one. Equals SliceRenderer's own zoom-1 frame (fitUV). */
+export function containFovToVolume(orient: Orientation, rasLo: Vec3, rasHi: Vec3, ijkToRAS: ArrayLike<number>, viewW: number, viewH: number): [number, number, number] {
+  const [rx, cy] = IN_PLANE[orient];
+  const ex = Math.abs(rasHi[rx] - rasLo[rx]), ey = Math.abs(rasHi[cy] - rasLo[cy]);
+  const px = Math.max(ex / viewW, ey / viewH);
+  return [px * viewW, px * viewH, sliceSpacingFor(orient, ijkToRAS)];
+}
+
 export interface OffsetRange { min: number; max: number; step: number }
 
 /** Slider range + step for a slice, Slicer's signed offset convention (mm along the normal). */

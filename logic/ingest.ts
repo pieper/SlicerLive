@@ -108,6 +108,8 @@ export class LocalBlobStore {
     for (const [h, b] of blobs) { if (!this.blobs.has(h)) { this.blobs.set(h, b); this.onStore?.(h, b); } }
     this.install();
   }
+  /** Forget blobs nothing refers to any more (the chunks of a volume whose node was removed). */
+  remove(hashes: Iterable<string>): void { for (const h of hashes) this.blobs.delete(h); }
   has(hash: string): boolean { return this.blobs.has(hash); }
   get(hash: string): Uint8Array | undefined { return this.blobs.get(hash); }
   size(): number { return this.blobs.size; }
@@ -157,21 +159,27 @@ export async function volumeNodes(vol: Volume, opts: { name?: string; labelmap?:
   return { nodes: [display, image], blobs, imageId, displayId };
 }
 
+/** Make an image a layer of every slice composite, creating the Red/Yellow/Green composites for a
+ *  standalone scene that has none. The half of loadVolumeIntoScene that is not about the voxels, for a
+ *  caller that builds its nodes with volumeNodes() and writes them itself. */
+export function showInSliceComposites(live: LiveScene, imageId: string, layer: "background" | "foreground" | "label" = "background"): void {
+  const composites = [...live.nodes.values()].filter((n) => n.type === "sliceComposite");
+  if (composites.length === 0) {
+    for (const ln of ["Red", "Yellow", "Green"]) {
+      const id = `local-sliceComposite-${ln}`;
+      live.write({ op: "put", id, node: { type: "sliceComposite", id, name: `${ln} composite`, layoutName: ln, refs: { [layer]: [imageId] }, foregroundOpacity: 0, labelOpacity: 1, compositing: 0, linkedControl: false, hotLinkedControl: false, source: { mrmlClass: "vtkMRMLSliceCompositeNode" }, origin: { local: true } } });
+    }
+  } else {
+    for (const c of composites) live.write({ op: "patch", id: c.id, path: `#/refs/${layer}`, value: [imageId] });
+  }
+}
+
 /** Put the volume into the LiveScene as background of every slice composite (creating Red/Yellow/Green composites
  *  for a standalone scene that has none), so it shows exactly the way a Slicer-loaded volume would. */
 export async function loadVolumeIntoScene(live: LiveScene, store: LocalBlobStore, vol: Volume, opts: { name?: string; labelmap?: boolean; layer?: "background" | "foreground" | "label" } = {}): Promise<LoadedVolume> {
   const built = await volumeNodes(vol, opts);
   store.add(built.blobs);
   for (const n of built.nodes) live.write({ op: "put", id: n.id, node: n });
-  const layer = opts.layer ?? (opts.labelmap ? "label" : "background");
-  const composites = [...live.nodes.values()].filter((n) => n.type === "sliceComposite");
-  if (composites.length === 0) {
-    for (const ln of ["Red", "Yellow", "Green"]) {
-      const id = `local-sliceComposite-${ln}`;
-      live.write({ op: "put", id, node: { type: "sliceComposite", id, name: `${ln} composite`, layoutName: ln, refs: { [layer]: [built.imageId] }, foregroundOpacity: 0, labelOpacity: 1, compositing: 0, linkedControl: false, hotLinkedControl: false, source: { mrmlClass: "vtkMRMLSliceCompositeNode" }, origin: { local: true } } });
-    }
-  } else {
-    for (const c of composites) live.write({ op: "patch", id: c.id, path: `#/refs/${layer}`, value: [built.imageId] });
-  }
+  showInSliceComposites(live, built.imageId, opts.layer ?? (opts.labelmap ? "label" : "background"));
   return { imageId: built.imageId, displayId: built.displayId, nodes: built.nodes };
 }
