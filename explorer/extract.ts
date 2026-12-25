@@ -111,7 +111,10 @@ async function resolve(from: string, spec: string): Promise<string | null | unde
   if (abs.endsWith("/api/dist/slicerlive.js")) abs = `${ROOT}/api/mod.ts`; // the bundle an sl page loads
   if (!abs.endsWith(".ts") && !(await exists(abs)) && await exists(abs.replace(/\.js$/, ".ts"))) abs = abs.replace(/\.js$/, ".ts");
   if (!(await exists(abs))) return null;
-  if (!/\.(ts|html)$/.test(abs) || SKIP.test(abs)) return undefined; // vendored or built code is not ours to map
+  // SKIP is matched against the path INSIDE the repo: a checkout under a directory that happens to
+  // be called work/ or data/ (GitHub Actions: /home/runner/work/...) is not vendored code.
+  const inRepo = abs.startsWith(ROOT + "/") ? abs.slice(ROOT.length + 1) : abs;
+  if (!/\.(ts|html)$/.test(abs) || SKIP.test(inRepo)) return undefined; // vendored or built code is not ours to map
   if (abs.startsWith(ROOT + "/")) return abs.slice(ROOT.length + 1);
   for (const [name, dir] of Object.entries(SIBLINGS)) {
     const real = await Deno.realPath(dir).catch(() => dir);
