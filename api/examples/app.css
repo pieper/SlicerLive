@@ -1,0 +1,18 @@
+/* Shared look for the sl example pages: dark, Slicer-like. Layout only; no behaviour. */
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: #000; color: #d8d8e0; font: 13px -apple-system, system-ui, sans-serif;
+  display: grid; grid-template-rows: auto 1fr; grid-template-columns: 1fr 230px; }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 6px 12px;
+  background: #0e0e16; border-bottom: 1px solid #23232f; white-space: nowrap; }
+h1 { margin: 0; font-size: 15px; }
+#info { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: .8; font-size: 12px; }
+button, select { font: inherit; color: #d8d8e0; background: #1b1b28; border: 1px solid #34344a; border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+button:hover { background: #262638; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary, button[aria-pressed="true"] { color: #04121c; background: linear-gradient(180deg, #9fe9ff, #54c6f0); border-color: transparent; font-weight: 600; }
+#views { display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: 3px; padding: 3px; min-height: 0; min-width: 0; position: relative; }
+aside { overflow: auto; padding: 8px 10px; background: #0b0b12; border-left: 1px solid #23232f; }
+aside h2 { margin: 10px 0 4px; font-size: 11px; letter-spacing: .5px; text-transform: uppercase; opacity: .6; }
+aside h2:first-child { margin-top: 0; }

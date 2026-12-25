@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SEGRoulette on sl</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>SEGRoulette</h1>
+  <button id="spin" class="primary">🎲 Spin</button>
+  <span id="info">loading…</span>
+  <button id="send" title="Open this case, as shown, in the other pages of this demo">Send to BIR →</button>
+</header>
+
+<main id="views">
+  <div id="axial"></div>   <div id="threeD"></div>
+  <div id="coronal"></div> <div id="sagittal"></div>
+</main>
+
+<aside>
+  <h2>Layers</h2>   <div id="layers"></div>
+  <h2>Segments</h2> <div id="segments"></div>
+</aside>
+
+<script type="module">
+  import { sl } from "../dist/slicerlive.js";
+
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+
+  sl.view($("axial"), "axial");
+  sl.view($("threeD"), "3d", { segmentLabels: true });
+  sl.view($("coronal"), "coronal");
+  sl.view($("sagittal"), "sagittal");
+
+  sl.progress($("views"));        // slice thumbnails while a case downloads
+  sl.layers($("layers"));
+  sl.segmentList($("segments"));
+  sl.scene.share("demo");         // keep in step with other pages showing the same case
+
+  // ?series=<uuid>&seg=<uuid> loads one case; ?col=<collection> narrows the spin.
+  const source = () => params.get("series")
+    ? { idc: { series: params.get("series"), segmentation: params.get("seg") ?? undefined } }
+    : { random: true, collection: params.get("col") ?? undefined };
+
+  async function spin() {
+    $("spin").disabled = true;
+    $("info").textContent = "spinning…";
+    try { await sl.load(source()); }
+    catch (e) { $("info").textContent = "load failed: " + e.message; }
+    $("spin").disabled = false;
+  }
+
+  sl.on("load", () => {
+    const i = sl.volume.info, n = sl.segmentation.segments.length;
+    $("info").textContent = [i.collection, i.modality, i.description, `${n} segment${n === 1 ? "" : "s"}`, i.licence].filter(Boolean).join(" · ");
+  });
+
+  $("spin").onclick = spin;
+  $("send").onclick = () => sl.scene.push();
+  spin();
+</script>
+</body>
+</html>

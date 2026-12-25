@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Basic Image Review on sl</title>
+<link rel="stylesheet" href="app.css">
+<style>
+  /* Hanging protocols are CSS: which views show, and in what grid. */
+  #views.single { grid-template: 1fr / 1fr; }
+  #views.twoUp  { grid-template: 1fr / 1fr 1fr; }
+  #views.single > :not(#axial), #views.twoUp > :not(#axial):not(#sagittal) { display: none; }
+  #views.invert canvas:not(.sl-overlay) { filter: invert(1); }
+  #views.invert #threeD canvas { filter: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Basic Image Review</h1>
+  <span id="tools">
+    <button data-tool="scroll" title="Drag to scroll slices (S)">Scroll</button>
+    <button data-tool="windowLevel" title="Drag to adjust window/level (W)">W/L</button>
+    <button data-tool="zoom" title="Drag to zoom (Z)">Zoom</button>
+    <button data-tool="pan" title="Drag to pan (P)">Pan</button>
+  </span>
+  <select id="layout" title="Layout">
+    <option value="single">1 view</option><option value="twoUp">2 views</option><option value="fourUp" selected>4 views</option>
+  </select>
+  <button id="invert" title="Invert grayscale (I)">Invert</button>
+  <button id="reset" title="Reset views (R)">Reset</button>
+  <span id="info">loading…</span>
+  <button id="send" title="Open this case, as shown, in the other pages of this demo">← Send to SEGRoulette</button>
+</header>
+
+<main id="views">
+  <div id="axial"></div>   <div id="threeD"></div>
+  <div id="coronal"></div> <div id="sagittal"></div>
+</main>
+
+<aside>
+  <h2>Window / level</h2> <div id="wl"></div>
+  <h2>Segments</h2>       <div id="segments"></div>
+  <h2>Position (RAS mm)</h2> <div id="pos">–</div>
+</aside>
+
+<script type="module">
+  import { sl } from "../dist/slicerlive.js";
+
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+
+  sl.view($("axial"), "axial");
+  sl.view($("threeD"), "3d");
+  sl.view($("coronal"), "coronal");
+  sl.view($("sagittal"), "sagittal");
+
+  sl.progress($("views"));
+  sl.windowLevel($("wl"), { presets: ["CT Soft Tissue", "CT Lung", "CT Bone", "CT Brain", "CT Abdomen"] });
+  sl.segmentList($("segments"));
+  sl.scene.share("demo");
+
+  // Modal tools: one is pressed at a time, by button or by its BIR shortcut key.
+  const setTool = (tool) => {
+    sl.tool = tool;
+    for (const b of $("tools").children) b.setAttribute("aria-pressed", b.dataset.tool === tool);
+  };
+  for (const b of $("tools").children) b.onclick = () => setTool(b.dataset.tool);
+  setTool("scroll");
+
+  $("layout").onchange = () => { $("views").className = $("layout").value; };
+  $("invert").onclick = () => $("views").classList.toggle("invert");
+  $("reset").onclick = () => sl.reset();
+  $("send").onclick = () => sl.scene.push();
+
+  const keys = { s: () => setTool("scroll"), w: () => setTool("windowLevel"), z: () => setTool("zoom"),
+    p: () => setTool("pan"), r: () => sl.reset(), i: () => $("invert").click() };
+  addEventListener("keydown", (e) => { if (!e.metaKey && !e.ctrlKey) keys[e.key.toLowerCase()]?.(); });
+
+  // A reader starts with the rendering and the segmentation at half strength, so each tints
+  // the other instead of hiding it.
+  sl.on("load", () => {
+    sl.volume.rendering.opacity = 0.5;
+    sl.segmentation.opacity = 0.5;
+    const i = sl.volume.info;
+    $("info").textContent = [i.collection, i.modality, i.description, i.licence].filter(Boolean).join(" · ");
+  });
+  sl.on("change", (c) => {
+    if (c.what === "focus" || c.what === "load") $("pos").textContent = sl.focus.map((x) => x.toFixed(1)).join(", ");
+  });
+
+  // ?series=<uuid>[&seg=<uuid>][&bucket=…] opens one IDC series; the default is a kidney-tumour CT.
+  const kits = { series: "e3e86cde-da96-44b0-9e3b-b0b7bdd5a675", segmentation: "04a800eb-2f06-4e29-a10d-934a6f5c7d47",
+    collection: "c4kc_kits", description: "KiTS-00051 · noncontrast abdomen + kidney/tumour SEG" };
+  const chosen = params.get("series")
+    ? { series: params.get("series"), segmentation: params.get("seg") ?? undefined, bucket: params.get("bucket") ?? undefined,
+        modality: params.get("modality") ?? undefined }
+    : kits;
+  if (!params.has("wait")) sl.load({ idc: chosen }).catch((e) => { $("info").textContent = "load failed: " + e.message; });
+  else $("info").textContent = "waiting for a scene from another page…";
+</script>
+</body>
+</html>
