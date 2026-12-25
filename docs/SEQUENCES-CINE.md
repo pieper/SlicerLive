@@ -410,7 +410,7 @@ sequence node, and let the browser stay zarr-only.
    directions (`mrson_live.py` events, `mrson_server.py` ops), a Sequences panel in the app, and
    a round-trip test against a running Slicer (`examples/sequences/README.md`). Not yet:
    recording, and sequences of bulk nodes (volumes, models) created from the SlicerLive side.
-2. `SequenceBrowser` controller in TS: string index values, numeric/text compare with
+2. **Done** in `logic/sequences.ts` (87deaa9). `SequenceBrowser` controller in TS: string index values, numeric/text compare with
    tolerance, `selectedItemNumber`, `setSelectedItemByIndexValue`, `selectNextItem` with
    looping, and the wall-clock `floor(elapsed*fps + 0.5)` advance (§2.3).
 3. `CineImageField`: N resident r16float 3D textures, pre-built per-frame bind groups,

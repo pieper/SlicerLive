@@ -31,7 +31,7 @@ The codebase will eventually be split across multiple focused repositories:
 | **examples** | Demo applications (cardiac, spine review, SEGRoulette) | `slicerlive/examples` |
 | **harness** | Slicer ↔ Browser parity testing framework | `slicerlive/harness` |
 
-Currently everything is in this monorepo. See [docs/REFACTORING.md](docs/REFACTORING.md) for the planned separation strategy.
+Currently everything is in this monorepo, and a split is not scheduled. The current plan is [docs/PLAN-SUMMARY.md](docs/PLAN-SUMMARY.md).
 
 ## Quick Start
 

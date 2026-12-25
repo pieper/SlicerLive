@@ -119,7 +119,10 @@ explicitly, `QOpenGLWidget` renders to its own `QOffscreenSurface` and only warn
   autoAllow=True)`) is from `~/slicer/slicer-skill/references/mcp.md`; keep the logic on the
   `slicer` module or it is garbage-collected.
 
-## Next (M1)
+## Next (M1) — done
+Done in d2cb059 (S4) and 119b385 (S10); kept as the record of what M1 was. What is open now is listed in
+[`PLAN-SUMMARY.md`](PLAN-SUMMARY.md).
+
 Authority inversion + lazy bulk on WS A: `put` on the server side, `OpAck`/seq + reconnect
 reconciliation (browser snapshot wins), `subscribe {types, metadataOnly}`, `GET blobs/<hash>` with
 ranges + `blob_cache.py`; `mrson_peer.py` lifted from `LiveStoryLib/mrson_live.py`/`mrson_server.py`;
@@ -268,7 +271,7 @@ composition; the peer now observes `vtkMRMLTransformableNode::TransformModifiedE
 transformable and re-serializes the image *metadata only* (zarr descriptor cached by image `MTime`),
 and `ImageField.setIjkToRAS` re-places a loaded volume without re-uploading voxels. Verified: a 25/−10 mm
 translation of a transform applied to MRHead moved the page's `ijkToRAS` by exactly that.
-Not yet (S7b): mesh geometry blobs + `MeshField` raster/depth composite in `SceneRenderer`, model slice
+Mesh geometry blobs + the `MeshField` composite in `SceneRenderer` are done (30aabe7). Not yet (S7b): model slice
 intersections, nonlinear transforms as `TransformField` modifiers, the transform gizmo.
 Caution: Slicer's slice widgets own hidden `Red/Green/Yellow Transform` linear transform nodes — never
 attach data to them (I did, briefly; reset).

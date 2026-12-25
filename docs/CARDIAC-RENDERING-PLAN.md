@@ -218,6 +218,11 @@ dataset is obtainable. Do not block the gallery example on it.
 
 ## 4. Milestones
 
+**Status, 2026-12-25.** M0 and M1 are built (the endovascular flythrough, ea7fc03). M2's model half is built
+as a LiveScene feature rather than a cardiac one: `sequence` / `sequenceBrowser` nodes and `logic/sequences.ts`
+(87deaa9, 0428510); the cine rendering pieces are listed in [`SEQUENCES-CINE.md`](SEQUENCES-CINE.md) §7.
+M3–M5 are open.
+
 **M0 — preset table.** Transcribe the six Slicer/SlicerHeart presets above into TS beside
 `lutFromTransferFunctions`. Validate against `CTACardio` with a headless
 `renderToRGBA` → PNG regression in `render/test/`, comparing to a Slicer screenshot of the

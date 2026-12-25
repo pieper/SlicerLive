@@ -260,7 +260,12 @@ renderers. The boundary is a judgment call revisited per use case — captured h
 5. **Docs** — architecture notes evolve as **versioned, dated files** (latest = `ARCHITECTURE-2026-07-22.md`, each
    with a "what changed since the prior version" summary); older iterations kept, superseded-by pointer added.
 
-**Still open (before/while coding M0–M1):**
+**Settled since (2026-12-25).** The four items below were open when this was written and are now decided in
+code: MPR is a dedicated slice renderer (0df8e5d); a segmentation keeps its own grid (d7221e1); a standalone page
+is its own hub (af14002). Bake residency is tracked in [`ALGORITHMS.md`](ALGORITHMS.md). M0–M3.5 are built. The current plan is
+[`PLAN-SUMMARY.md`](PLAN-SUMMARY.md).
+
+**Still open (before/while coding M0–M1), as written on 2026-07-22:**
 6. **MPR approach:** dedicated ortho-plane sampling pass vs thin-slab DVR via clip planes for the slice views?
 7. **Labelmap geometry in-scene:** stays on nnLive's 1.5 mm grid (recommended, no regrid) vs resampled to the
    display volume grid — confirm the segmentation node geometry convention.

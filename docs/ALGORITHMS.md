@@ -345,6 +345,12 @@ blur's only job is hiding the per-voxel staircase of the flooded region colour, 
 
 ## Milestones (each is a reviewable stop)
 
+**Status of the unmarked rows, 2026-12-25.** A-1c is done (76ff3f9, 759020a). A-3 is half done: Scissors
+(659bf49), not Draw. A-4 is done as discrete effects (7a4dc43, d86ae6b). A-5 is done (daf814f). A-2 is
+partial: overwrite modes exist in the discrete effects but not in GPU paint or threshold paint. A-6 and A-7
+are open. The default segmentation renderer is now per-segment surfaces (c2df1f6), with region-limited
+re-bake and label-mode shading not carried over. The current plan is [`PLAN-SUMMARY.md`](PLAN-SUMMARY.md).
+
 | Step | Deliverable | Reviewable proof |
 |---|---|---|
 | **A-0** ✅ | Three-engine scaffolding: `algorithms/EditableSegmentation` (master `r32uint`, `stampSphere`/`loadLabelmap`/`onDirty`, imports no render/) + `logic/SegmentationLogic` (glue: master→`ColorizeBaker`→presence→`SegmentField`) + `render/` surface mode as a **`mode:"surface"` flag** on `SegmentField` (one α line; existing `iso` callers untouched). `ColorizeBaker` reads an external label texture. GPU sphere-stamp poke. **No editing UI.** | **DONE** — synthetic seg renders in **surface mode** (solid Phong surface, opacity 1/σ 1; not the iso shell); a GPU sphere-stamp through the shared master grows the render live (headless: green px 21735→34204; `algorithms/test/render-algorithms.ts`). Layering verified: `algorithms ⊥ render`, glued only by `logic`. Browser demo `algorithms/demos/algorithms.html`. |

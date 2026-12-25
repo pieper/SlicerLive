@@ -200,7 +200,8 @@ works fully (`apple`/`metal-3`, `float32-filterable`, `shader-f16`). Embedding s
 long-term but is not needed for the harness.
 
 ## Scope not yet covered
-- **Slice pan/zoom** (right-drag zoom, middle-drag pan, Ctrl+wheel zoom — note Slicer *inverts*
-  Ctrl+wheel vs plain wheel). Needs slice FOV/pan state; `SliceRenderer` currently always fits.
-- Slice-view crosshair / jump-to-slice, linked slice views, blend (fg/bg opacity), lightbox.
+- Blend (fg/bg opacity) and lightbox.
 - 3D spin is implemented but not yet A/B-verified against Slicer.
+
+Covered since this list was first written: slice pan/zoom (256d931), the slice-view crosshair and
+jump-to-slice (2d45446), and linked slice views (27cd60f), with `harness/slice-zoom` and `slice-link` tests.

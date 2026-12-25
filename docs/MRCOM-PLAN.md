@@ -1,6 +1,6 @@
 # MRCOM — plan, status and how to pick it up
 
-Status: **in progress, revised 2026-10-31.** This is the working plan for MRCOM, kept in the
+Status: **in progress, revised 2026-12-25.** This is the working plan for MRCOM, kept in the
 repository so anyone joining the work can start from it rather than from a conversation.
 
 Read this first, then [`MRCOM-SCENE-BUNDLE.md`](MRCOM-SCENE-BUNDLE.md) for the format itself.
@@ -11,6 +11,20 @@ Read this first, then [`MRCOM-SCENE-BUNDLE.md`](MRCOM-SCENE-BUNDLE.md) for the f
 > STL/OBJ is dropped entirely. A scene save now produces a **derived series**. The database work is
 > reordered: File System Access to a real `ctkDICOMDatabase` comes first, then a TypeScript-native
 > mirror of the same schema and API. §3 and §6 are the new parts; §4 lists what this invalidates.
+
+> **What changed in the 2026-11-23 revision.** Albula retired `ctkDICOM.sql` on 2026-11-12 for a
+> catalog of its own, `albula.sqlite`, so §6.2's claim that `denoDatabaseDirectory()` covers Albula
+> no longer holds. The `DicomDatabase` **interface**, not the CTK schema, is now the contract (§2,
+> §6.2, §9.1). Ron's 2026-11-20 write-up of Albula's databases is mined in the new **§6.6**: Label
+> Map Segmentation (task 14d), a conformance bar for every writer (§2, tasks 22–23), and the catalog
+> rules M4 adopts. §9.7–9.9 are new. Nothing neuro-specific comes across.
+
+> **What changed in the 2026-12-25 revision.** The `idc` instance source and the real IDC round trip
+> (task 19) are done, which closes §9.4. The dcmjs loader moved to `logic/dicom/dcmjs.ts`, below
+> `logic/mrcom/`, so the DICOM writers no longer import upward. Everything that waits on Ron or
+> Michael — the Albula backend (§9.1), duckn (§9.7), Albula's scene objects (§9.8) — is **off the
+> critical path**: nothing here is scheduled behind it. Task 22 and the §9.6 questions are **on
+> hold**. Next are task 23, then 14d.
 
 ---
 
@@ -48,7 +62,8 @@ Do not re-litigate these without a reason; each cost some analysis.
 | **Digests** | Bare lowercase hex, algorithm declared once. `"sha256-"` + 64 hex is 71 characters and `LO` is 64 — it would be silently truncated. |
 | **Reference is render-lossless, not byte-lossless** | Chunk hashes cannot be reproduced bit-for-bit across versions, so a reader reconstructs, **verifies** against a recorded `voxelDigest`, re-chunks, and rewrites the descriptor with honest hashes. |
 | **Resolution is pluggable** | A resolver registry keyed on a hint's `scheme`: `local-study`, `s3`, **`idc`** (REST and MCP paths), `wado-rs`. Credentialed clouds are a new file plus one registration. **Credentials are never written into a bundle.** |
-| **ctkDICOMDatabase** | Read-only. **File System Access to a real database first**, then a TypeScript-native mirror of the same schema and API (§6). |
+| **DICOM database** | **The `DicomDatabase` interface is the contract, not any one schema** (revised 2026-11-23). Backends: a real `ctkDICOMDatabase`, read-only, over File System Access, Deno or HTTP (built, §6.2); Albula's `albula.sqlite`, read-only (M3); a TypeScript-native catalog (M4). |
+| **Conformance bar** | Adopted from Albula (Ron's decision of 2026-11-15) on 2026-11-23: every object a SlicerLive writer produces is **read by GDCM, DCMTK and dcm2niix, and passes `dciodvfy`**. Tasks 22–23. |
 | **Slicer plugin** | pydicom, not the `dcmdump`/`dump2dcm`/`img2dcm` chain. |
 | **Nothing in `logic/mrcom/` touches the DOM** | So Deno and headless callers work. The screenshot is an injected raw-pixel buffer, never a canvas grab. Enforced by `logic/mrcom/no-dom.test.ts`. |
 
@@ -400,14 +415,15 @@ Nothing to do in MRCOM or dcmjs; the shift disappears when Slicer picks up a DCM
   re-reconstructed, verified against the recorded `voxelDigest`, re-chunked with honest hashes and
   patched into the scene before it reaches the renderer. Proven end to end in the browser test:
   save a reference-mode bundle, reopen it, resolve all its sources out of the ctk database.
-- **14a** `logic/idc/index-api.ts` — **superseded**: `logic/idc/sql.ts` is the extraction, written
-  by another session. The `idc` instance source is the one of the five not yet shipped, and is a
-  single file once that lands (§9.4).
+- ~~**14a** `logic/idc/index-api.ts`~~ — **superseded and done**: `logic/idc/sql.ts` is the
+  extraction, and `logic/mrcom/sources/idc.ts` is the fifth source (§9.4).
 - **14b** `logic/dicom/surface-segmentation.ts` — **blocked**, see §9.3.
 - **14c** rework `write.ts` to return a set of instances — **probably unnecessary now**, see §9.5.
 - ~~**16–17** `render/capture.ts` and the UI panel~~ **done**.
 - ~~**18** browser round trip~~ **done** — and it now covers reference resolution, not just a save.
-- **19** the real IDC round trip, `SL_NET`-gated — waits on the `idc` source.
+- ~~**19** the real IDC round trip~~ **done**, `SL_NET`-gated, at the unit tier rather than in the
+  browser: `logic/mrcom/sources/idc.net.test.ts` resolves a reference-mode scene over a public
+  RIDER Lung CT series to its recorded `voxelDigest` with nothing but the registry and `fetch`.
 - ~~**20** external validation~~ **done**: `tools/mrcom_check.py` re-checks a bundle with pydicom,
   including recomputing `voxelDigest` in Python so the two languages cannot drift. It reports the
   pre-fix defects on an old bundle and exits 0 on a current one. The `dcmdump` recipe and the
@@ -417,6 +433,10 @@ Nothing to do in MRCOM or dcmjs; the shift disappears when Slicer picks up a DCM
   `volumeToZarr` and the DICOM reader, which pull `render/bake.ts` and `render/nrrd.ts` into the
   type graph. Its tests run in the unit tier.
 - **M2** the Slicer plugin, growing out of `tools/mrcom_check.py`.
+- **Added 2026-11-23, from Albula's database write-up (§6.6):** **23** the conformance bar in CI,
+  which is next; **14d** Label Map Segmentation, after §9.9 picks a transfer syntax. **22** the SEG
+  writer's VR guard is small and a real gap, and is **on hold** with §9.6. The **Albula backend**
+  (M3) is off the critical path (§9.1).
 
 ---
 
@@ -478,6 +498,13 @@ that MRCOM bundles replace `.albula` folders for sharing a scene.
 > `docs/GREASED-LIGHTNING.md`, a `DENO_VERSION` pin and a `node:sqlite` desktop server), and MRCOM is
 > landing on main. Plan for the rebase and the adaptation rather than designing around the
 > divergence. M1 is still deliberately confined to new files plus docs, to keep it cheap.
+
+> **Albula's database is no longer a `ctkDICOMDatabase` (since 2026-11-12).** It retired
+> `ctkDICOM.sql` for its own `albula.sqlite` and kept only CTK's file layout
+> (`dicom/<md5(Study)[:8]>/<md5(Series)[:8]>/<md5(SOP)>.dcm`). `logic/dicomdb/ctk.ts` cannot read
+> it, and Slicer opens one only by re-importing its `dicom/` folder. Source: Ron Kikinis, *Albula's
+> DICOM databases: how they are organized*, 2026-11-20, written for David Clunie. §6.6 lists what
+> SlicerLive takes from it.
 
 ### What MRCOM gives Albula
 
@@ -547,9 +574,15 @@ the deliverable it conforms to. A **conformance test should run the same query s
 backends and compare**, the way `mrson/validate-parity.test.ts` pins the TypeScript and Python
 validators to each other.
 
-Albula is a Deno app, and `denoDatabaseDirectory()` is already the backend for that; whether its
-server wants `node:sqlite` instead of the pure-TS reader is a one-file question behind the same
-interface, not a design one.
+**Albula needs a backend of its own** (corrected 2026-11-23). This paragraph used to say that
+`denoDatabaseDirectory()` covered Albula; that stopped being true when Albula retired
+`ctkDICOM.sql`. `denoDatabaseDirectory()` still gives the directory access, but the catalog is now
+`albula.sqlite`, a different schema (§6.6). It becomes a third backend behind the same
+`DicomDatabase` interface, read with the existing pure-TS SQLite reader — `logic/dicomdb/albula.ts`,
+milestone M3. Albula's code is not public, so this starts with the schema from Ron. Its `meta`
+table carries a format number; the backend checks it and refuses a format it does not know rather
+than misreading one. Its paths are all relative to the database folder (none of 59,461 catalogue
+rows is absolute), so the `relative` case of `InstanceLocation` covers it.
 
 ### 6.3 Additive only, and lineage in standard attributes
 
@@ -588,12 +621,48 @@ SR objects, so the two should fit together rather than compete.
   SEG (§3.5 case 1). Albula has them in its own database, so this is a lookup rather than a problem.
 - Write the resulting instances with `Deno.writeFile`, then index them additively.
 
+### 6.6 Taken from Albula's database design (2026-11-23)
+
+Source: Ron's 2026-11-20 write-up (§6, top), a description of Albula's code plus a read-only survey
+of its six databases. Albula is neuro-heavy; only what is general came across.
+
+**Adopted:**
+
+| What | Albula's rule | Where it lands |
+|---|---|---|
+| **Label Map Segmentation** | Writes `1.2.840.10008.5.1.4.1.1.66.7`. Deflated, its three largest hold 418 MB of pixel data each in files of 3.1–3.8 MB. | task 14d; transfer syntax open, §9.9 |
+| **Conformance bar** | GDCM, DCMTK and dcm2niix read the object; `dciodvfy` passes it. | §2, tasks 22–23 |
+| **Rebuildable vs kept** | Every catalogue column is marked as copied from a DICOM header (rebuildable from the files) or kept (in no header, so it must be backed up). | M4 |
+| **Maintenance check** | Integrity; every catalogued file is on disk and every DICOM file on disk is catalogued; every series has a valid working copy; every provenance record points at a series held. Repairs derived data by itself; anything that would touch DICOM files or kept records is **reported for a person**, never done. | M4 |
+| **Import** | Skip any SOP Instance UID already held; copy the file unchanged and never rewrite a stored file; one transaction per series, removing that series' copied files if it fails. A scan that is only looked at gets a scratch working copy, never a catalogue row. | M4 |
+| **Working-copy validity** | A per-series derived volume stays valid while its source fingerprint (file count, total size, newest mtime, a digest of every file's name, size and mtime) **and the converter's version number** are unchanged. | M4 |
+| **Per-slice source** | A derived volume records, slice by slice, the SOP Instance UID and frame number it came from. | M4; SEG referencing and `voxelDigest` re-reconstruction both need it |
+| **Header hygiene** | Derived data and the catalogue hold a header view by keyword. Private and binary elements stay in the files; vendor facts a reader needs come out as named fields. | M4, M5 — the same lesson as SlicerRad's IndexedDB quota failure on huge private elements |
+| **Private-attribute survey** | Per series, up to eight files spread over it; records each private block (group, creator) and its elements. | M4; generalizes M2's `examineFiles` check for `4d43,0010` |
+| **Scenes are roots** | A move or delete keeps any series a remaining scene still uses. | M4, M5 — reference mode makes a deleted source a silently broken scene |
+| **Provenance index** | `made_from`: child, parent, kind, label, author, time. | M4 — rebuilt from §6.3's standard attributes where they carry it; only the rest is kept |
+
+The converter version is the piece SlicerLive's content-addressed model lacks: a fixed reader
+produces different bytes from unchanged source files, so a hash of the *source* never invalidates
+a stale conversion.
+
+**Left in Albula**, recorded so they are not re-proposed:
+
+- **The BIDS / OpenNeuro converter** — neuro-specific; SlicerLive stays modality-neutral.
+- **Public / not-public database flags, and cohorts** — application policy.
+- **`BEGIN IMMEDIATE` single-writer discipline and backup rotation** — SQLite-writer concerns;
+  SlicerLive reads SQLite and never writes it. Revisit if the desktop app becomes a SQLite writer.
+- **Scenes as JSON rows with a versions table** — SlicerLive's scene save *is* the MRCOM derived
+  series (§3.4), with history in mrson commits ([`MRSON-COMMITS-FORKS.md`](MRSON-COMMITS-FORKS.md)).
+  The direction to encourage is Albula writing the MRCOM object on save (§9.8), not the reverse.
+
 ---
 
 ## 7. Milestones
 
-**M1 — the format, the standard objects, and the TypeScript writer/reader.** Tasks 1–13 and 15 are
-done (§4); 14, 14a–14c and 16–21 remain.
+**M1 — the format, the standard objects, and the TypeScript writer/reader.** Done: 1–4, 6–18, 20
+19 and 21 (14c closed by §9.5). Open: 5 (the dcmjs PRs, upstream — §5), 14b (blocked, §9.3), 23,
+then 14d; 22 is on hold.
 
 | # | Task | Files |
 |---|---|---|
@@ -614,13 +683,16 @@ done (§4); 14, 14a–14c and 16–21 remain.
 | **14a** | **SEG: write and read, with the §3.5 fallback** | `logic/dicom/segmentation.ts` |
 | **14b** | **Surface Segmentation: write and read** | `logic/dicom/surface-segmentation.ts` |
 | **14c** | **Rework the writer and reader to the derived-series shape** | `logic/mrcom/{write,read}.ts`, `mrson/schema/bulk.schema.json` |
+| **14d** | **Label Map Segmentation (`…66.7`): write and read** — one labelmap, not a frame per segment; transfer syntax per §9.9 | `logic/dicom/labelmap-segmentation.ts` |
 | 15 | DOM-free guard test | `logic/mrcom/no-dom.test.ts` |
 | 16 | Screenshot capture | `render/capture.ts` |
 | 17 | UI panel + test hooks | `render/demos/mrcom-panel.ts` |
 | 18 | Browser round trip, synthetic | `harness/mrcom.browser.test.ts` |
-| 19 | Real IDC round trip, `SL_NET`-gated | `harness/mrcom-idc.browser.test.ts` |
+| 19 | Real IDC round trip, `SL_NET`-gated | `logic/mrcom/sources/idc.net.test.ts` |
 | 20 | External validation: pydicom checker, `dcmdump`, unmodified-Slicer import | `tools/mrcom_check.py` |
 | 21 | CI + harness docs | `.github/workflows/test.yml`, `docs/HARNESS.md` |
+| **22** | **VR guard in the SEG writer.** `seriesDescription`, `contentDescription`, `softwareVersions` and every other string option go to dcmjs unchecked today; route them through `coerceAll` and report coercions in `notes`. Albula's SEG files fail `dciodvfy` on exactly this (`ContentDescription`, `SoftwareVersions` over `LO`'s 64). | `logic/dicom/segmentation.ts` |
+| **23** | **The conformance bar in CI** (§2): GDCM, DCMTK and dcm2niix read every writer's output (SC, SEG, Label Map SEG), and `dciodvfy` passes it | `tools/mrcom_check.py`, `.github/workflows/test.yml` |
 
 **M2 — Slicer plugin.** `DICOMMRCOMPlugin.py` with pydicom. `examineFiles` keys on a precached
 `"4d43,0010"`; `load()` is an **additive merge**, never `vtkMRMLScene::Connect()` (which clears the
@@ -628,11 +700,19 @@ scene — the old plugin's worst behaviour); `export` writes the derived series 
 the DICOM database**, which `DICOMExportScene.py` never did. Slicer already reads SEG; a Surface
 Segmentation reader is the new part.
 
-**M3 — ctkDICOMDatabase over File System Access.** `logic/dicomdb/db.ts` + `FsaSqliteDatabase`,
-read-only (§6.2). This is the one that reads a real Slicer database.
+**M3 — read-only database backends.** The `ctkDICOMDatabase` backend is **built**
+(`logic/dicomdb/`, §6.2) and reads a real Slicer database. **Open: the Albula backend**,
+`logic/dicomdb/albula.ts` over `albula.sqlite`, behind the same `DicomDatabase` interface; it waits
+on the schema from Ron (§6.2, §9.1).
 
-**M4 — the TypeScript-native mirror.** Same schema, same API, OPFS/IndexedDB-backed, for SlicerLive
-with no external filesystem — plus the two-backend conformance test (§6.2).
+**M4 — the TypeScript-native catalog.** Same interface, OPFS/IndexedDB-backed, for SlicerLive with
+no external filesystem — plus the conformance test that runs one query set against every backend
+(§6.2). It adopts §6.6's rules: columns marked rebuildable or kept; an import that never rewrites a
+stored file and commits one series per transaction; working copies keyed on source fingerprint
+**plus converter version**, recording each slice's SOP Instance UID and frame; a header view by
+keyword with private and binary elements left in the files; the private-attribute survey; a
+maintenance check that repairs only derived data; scenes as roots for move and delete; a
+provenance index rebuilt from standard attributes.
 
 **M5 — the browser UI.** Promote SlicerRad's `pacs-browser.ts` + `catalog/rollups.ts` +
 `catalog/handle-store.ts` into SlicerLive. Reconcile **three** existing browsers — CTK's two
@@ -682,8 +762,10 @@ beside this repo, or `SLICERLIVE_GALLERY` points at them; it skips rather than f
 
 ## 9. Open questions
 
-1. ~~**Where does Albula sit in §6.2?**~~ **Deferred** — to be reconciled once the FSA adapter
-   exists. The interface is the deliverable; a `node:sqlite` backend behind it is a file.
+1. **Where does Albula sit in §6.2?** **Reopened and answered 2026-11-23.** It was deferred until
+   the FSA adapter existed; the adapter exists, and Albula has since moved to `albula.sqlite`. So it
+   gets its own read-only backend behind `DicomDatabase` (M3), which waits on the schema from Ron.
+   **Off the critical path (2026-12-25):** nothing is scheduled behind it.
 2. **Minted frames of reference.** §3.5 case 3: a surface from a non-DICOM volume needs a
    `FrameOfReferenceUID` that nothing else shares. Mint and record, or refuse to write a surface at
    all in that case? §3.6 removes the question eventually; it stands until then.
@@ -719,12 +801,12 @@ change rather than commit one:
 
 Nothing else in MRCOM is blocked by it.
 
-### 9.4 The `idc` instance source
+### 9.4 The `idc` instance source — CLOSED
 
-The registry ships four of the five sources §3.8a names. `idc` is missing because the UID →
-bucket lookup it needs is `logic/idc/sql.ts`, which is another session's uncommitted work.
-Once that is committed the source is one file plus one `registerInstanceSource` call, and task 19
-(the `SL_NET`-gated real-study round trip) follows from it.
+**Done 2026-12-25.** `logic/mrcom/sources/idc.ts` asks the IDC API where a SeriesInstanceUID is
+served from now and hands off to the `s3` source, so all five sources §3.8a names ship. Two things
+it does not do yet: no writer emits an `idc` hint on save (the demo writes `local-study` only), and
+no page registers it — both are one line each when a page saves over IDC data.
 
 ### 9.5 Task 14c — CLOSED
 
@@ -739,7 +821,7 @@ a report naming every instance — and it is the path the demo and the browser t
 to **close 14c as satisfied by `save-scene.ts`** and keep `write.ts` as the thing that writes one
 Secondary Capture, which is what its name says.
 
-### 9.6 Live paint for real ground truth — DONE, with four things to decide
+### 9.6 Live paint for real ground truth — DONE, with four things to decide (on hold)
 
 Done 2026-11-02, for the LNQ / PanTS annotation path (commits `c5bf73c`, `d7269e1`):
 
@@ -775,6 +857,34 @@ touched-chunk set was cleared wholesale after an encode. Both have regression te
    direct uncertainty signal. Worth adding before the first real session?
 4. **Timings are CPU-side submit costs, not GPU completion.** Honest about it in the code. If "when
    the pixels lit up" matters for the quality covariate, that needs frame instrumentation.
+
+### 9.7 duckn and SlicerLive's zarr descriptor
+
+Albula's working copies carry Michael Halle's **duckn** description on each zarr array (LPS space,
+origin, axis directions in mm, each slice's DICOM metadata by keyword), beside Albula's own block for
+the grid (dimensions, IJK-to-RAS) and each slice's SOP Instance UID and frame. SlicerLive's zarr
+descriptor knows nothing of duckn. If the two matched, or one were a superset of the other, Albula
+and SlicerLive could share working copies instead of each converting the same series. **Ask Michael
+and Ron; not guessed.** Off the critical path (2026-12-25).
+
+### 9.8 Albula's scenes and MRCOM
+
+Albula keeps a saved scene as an mrson JSON row in `albula.sqlite` with a versions table; its 26
+MRCOM objects were written separately, and writing one on save is "planned". Until a save writes
+the derived series, an Albula scene cannot leave Albula. The 26 stored objects also predate the
+conformance fixes now in `write.ts` and fail `dciodvfy` on exactly those three points (empty
+`ReferencedSeriesSequence` instance references; `PatientOrientation` and `Laterality` missing,
+Type 2C). Since a stored file is never rewritten, regenerating them means new series. **Raise with
+Ron.** Off the critical path (2026-12-25).
+
+### 9.9 Which transfer syntax for Label Map Segmentation (task 14d)
+
+Albula deflates its label maps (Deflated Explicit VR Little Endian, `1.2.840.10008.1.2.1.99`), and
+that is what makes them small. But the `dciodvfy` build Ron used (dicom3tools 20260901) could not
+read that transfer syntax at all, even on a copy deflated by DCMTK — so under the §2 bar it does
+not pass today. **Not decided:** measure size and check all four readers for Deflated Explicit VR
+LE (with a newer `dciodvfy`), RLE Lossless, and whatever other lossless encapsulated syntax the
+current standard offers, on a large label map (Albula's reference: 418 MB of pixel data).
 
 ## 10. Open risks
 

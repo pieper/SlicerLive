@@ -43,8 +43,11 @@ Data panel gained Open DICOM folder/files + a series list. Tests: 6 unit (geomet
 single-slice thickness, subseries split) with NO dcmjs, and a browser test that synthesizes a 5-slice CT with
 dcmjs in the page and verifies dims + ijkToRAS. Verified visually: a synthetic CT sphere loads and renders in 3D.
 
-Open: DICOMweb (QIDO/WADO-RS), the minimal FSA-project study browser behind `Project/StudyIndex/SeriesSource`
-(reconcile with SlicerRad later), DICOM SEG read (with W7), fitting a newly loaded volume to the views (W2),
+Done since: DICOM SEG read (0199974); segmentations from a public DICOMweb store (c9bc2a6) and from a Google
+Cloud Healthcare store (316c115), both in Basic Image Review.
+
+Open: QIDO discovery and DICOMweb for image series outside BIR, the minimal FSA-project study browser behind
+`Project/StudyIndex/SeriesSource` (now MRCOM M5, see [`MRCOM-PLAN.md`](MRCOM-PLAN.md)), fitting a newly loaded volume to the views (W2),
 NRRD keeps its native dtype (the reader expands to f32 today), `.nrrd.gz`.
 
 ## W2 — layouts + view controllers — STARTED (2026-08-29)
@@ -57,9 +60,11 @@ ThreeOverThree 21, TwoOverTwo 29) as fractional cells; unit test proves every ar
 overlaps. `mountLiveViews` gained `fitVolume(rasLo,rasHi,ijkToRAS)` (used on a native load; the mirrored-plane
 path still wins when a Slicer peer streams a frame).
 
-Open: native `sliceView` nodes so locally loaded volumes own their slice frames (the local-vs-peer frame
-ownership), slice/3D controller bars (offset slider, orientation combo, link/hot-link, fg opacity, fit, reset),
-the layout picker in the shell, slice intersection lines, `setLayout` cmd + `cellsFor` wired into `setCells`.
+Done since: native `sliceView` nodes (e4f30b7), the layout picker in the shell (16bda73), slice intersection
+lines (50f26ba).
+
+Open: slice/3D controller bars (offset slider, orientation combo, link/hot-link, fg opacity, fit, reset),
+`setLayout` cmd + `cellsFor` wired into `setCells`.
 
 View interactions **reuse the existing DRY primitives** (checked, not reinvented): `mountLiveViews` already
 reused `attachSliceControls` (wheel/drag/pan/zoom) and `CameraInteractor` (3D orbit); added double-click
@@ -294,5 +299,6 @@ props (colour/opacity/representation/2D intersections). Then W7 save/export.
 lists savable images/segmentations, format picker, Save → browser download. Browser `harness/save.browser.test.ts`
 (MRHead → NRRD 34 MB + NIfTI, segmentation → .seg.nrrd). Hooks `__savableNodes`/`__exportNode`.
 
-Next W7: STL/PLY mesh export (needs surface-nets from a labelmap), markups .mrk.json, scene bundle (.slb), DICOM-SEG.
+Next W7: STL/PLY mesh export (needs surface-nets from a labelmap), markups .mrk.json. DICOM SEG export is
+done (7530197), and the scene bundle is MRCOM ([`MRCOM-PLAN.md`](MRCOM-PLAN.md)) rather than `.slb`.
 W6 remainder: transform chain on VR/markups, grid transforms, model display.
