@@ -1,0 +1,140 @@
+{
+ "1 steady": {
+  "score": 1.0,
+  "cases": [
+   {
+    "segments": 15,
+    "pErr": 2.87e-15,
+    "qErr": 4.37e-14,
+    "note": ""
+   },
+   {
+    "segments": 255,
+    "pErr": 5.38e-14,
+    "qErr": 1.7e-13,
+    "note": ""
+   }
+  ]
+ },
+ "2 pulsatile": {
+  "score": 1.0,
+  "pRms": 2.98e-07,
+  "qRms": 1.11e-09,
+  "refPressure_Pa": [
+   10700.0,
+   13100.0
+  ],
+  "secs": 0,
+  "note": ""
+ },
+ "3 scenarios": {
+  "score": 1.0,
+  "cases": {
+   "rest": {
+    "maxErr": 7.25e-08,
+    "refMeanP": 11500.0
+   },
+   "exercise": {
+    "maxErr": 9.78e-08,
+    "refMeanP": 13300.0
+   },
+   "stenosis": {
+    "maxErr": 7.33e-08,
+    "refMeanP": 11700.0
+   },
+   "stenosis-exercise": {
+    "maxErr": 9.95e-08,
+    "refMeanP": 12600.0
+   }
+  },
+  "note": ""
+ },
+ "4 extraction": {
+  "score": 0.0,
+  "cases": {
+   "A": {
+    "coverage": 0.993,
+    "precision": 0.985,
+    "farthest_mm": 4.92,
+    "radiusErr": 0.0683,
+    "radiusBias": -0.0683,
+    "outlets": [
+     5,
+     3
+    ],
+    "outletsOk": false,
+    "score": 0.0,
+    "secs": 1
+   },
+   "B": {
+    "coverage": 0.969,
+    "precision": 0.964,
+    "farthest_mm": 3.93,
+    "radiusErr": 0.0917,
+    "radiusBias": -0.0917,
+    "outlets": [
+     7,
+     4
+    ],
+    "outletsOk": false,
+    "score": 0.0,
+    "secs": 1
+   }
+  }
+ },
+ "5 flow3d": {
+  "score": 1.0,
+  "cases": {
+   "ellipse": {
+    "refQ": 1080.0,
+    "secs": 6,
+    "Q": 1120.0,
+    "qErr": 0.0409,
+    "fieldRms": 0.0207,
+    "maxV": 60.7,
+    "refMaxV": 59.6
+   },
+   "L": {
+    "refQ": 218.0,
+    "secs": 5,
+    "Q": 225.0,
+    "qErr": 0.0332,
+    "fieldRms": 0.0162,
+    "maxV": 25.8,
+    "refMaxV": 25.4
+   }
+  }
+ },
+ "6 end to end": {
+  "score": 0.0,
+  "fractionErr": [
+   0.673,
+   0.653,
+   0.731
+  ],
+  "trueFractions": [
+   0.757,
+   0.143,
+   0.1
+  ],
+  "segments": 9
+ },
+ "7 scene": {
+  "score": 1.0,
+  "defined": true,
+  "diagnostics": [],
+  "classes": [
+   "VesselTree",
+   "FlowScenario"
+  ],
+  "has": true,
+  "created": [
+   "VesselTree"
+  ],
+  "cmdOp": true,
+  "changed": true
+ },
+ "uses": {
+  "tsFilesWithComputePipeline": "1"
+ }
+}

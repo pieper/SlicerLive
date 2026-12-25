@@ -9,6 +9,7 @@ Capture the rest in-process instead; only Slicer output needs committing here.
 | file | captured from |
 |---|---|
 | `slicer-app-state.mrson.json` | `serialize_mrson.py` against a live Slicer 5.12.4 — the application-state node set: `layout`, `camera`, `view` (both `slice` and `3d`), `crosshair`, `interaction`, `selection`, `sliceComposite`, `transform`. 15 nodes, no bulk, no patient data. |
+| `slicer-sequences.mrson.json` | [`capture_sequences.py`](capture_sequences.py) run in Slicer 5.13.0 (2026-10-21): a transform sequence and a fiducial sequence with missing time points under one browser, plus the two proxies Slicer created. 6 nodes, built in the script, no bulk, no loaded data. The same run writes `logic/sequences.truth.json` — Slicer's own answers that `logic/sequences.test.ts` compares against. |
 
 ## Capturing another one
 

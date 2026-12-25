@@ -1,0 +1,50 @@
+defineKind("LnqLesion", {
+  extends: "markup",
+  fields: {
+    status: { type: "enum", values: ["unreviewed", "accepted", "rejected"], default: "unreviewed" },
+    comment: { type: "string", optional: true },
+  },
+  commands: {
+    addControlPoint(node, args, ctx) {
+      if (node.controlPoints.length >= 2) throw new Error("A lesion already has two points.");
+      ctx.base("addControlPoint", args);
+      node.markupType = "line";
+    },
+    accept(node, args) {
+      node.status = "accepted";
+      if (args.comment !== undefined) node.comment = args.comment;
+    },
+    reject(node, args) {
+      node.status = "rejected";
+      node.comment = args.comment;
+    },
+  },
+  queries: {
+    diameter: (node, ctx) => node.controlPoints.length === 2 ? ctx.query("length") : 0,
+    enlarged: (node, ctx) => ctx.query("diameter") >= 10,
+  },
+});
+
+defineKind("LnqReview", {
+  fields: {
+    lesions: { type: "ref", many: true },
+    current: { type: "int", default: 0 },
+  },
+  commands: {
+    next(node) { if (node.current < node.lesions.length - 1) node.current++; },
+    previous(node) { if (node.current > 0) node.current--; },
+    goTo(node, args) {
+      if (!Number.isInteger(args.index) || args.index < 0 || args.index >= node.lesions.length) throw new Error("No such lesion.");
+      node.current = args.index;
+    },
+  },
+  queries: {
+    remaining: (node, ctx) => node.lesions.filter((id) => ctx.scene.get(id)?.status === "unreviewed").length,
+    done: (node, ctx) => node.lesions.length > 0 && ctx.query("remaining") === 0,
+    largest: (node, ctx) => {
+      let best = null, d = -Infinity;
+      for (const id of node.lesions) { const x = ctx.scene.query(id, "diameter"); if (x > d) { d = x; best = id; } }
+      return best;
+    },
+  },
+});

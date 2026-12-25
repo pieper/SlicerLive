@@ -530,6 +530,74 @@ def _3d_view_node(n, node_id):
 
 # ---- driver ----------------------------------------------------------------
 
+# --- Sequences (docs/SEQUENCES-CINE.md section 3; consumed by logic/sequences.ts) -------------------------
+
+_MISSING_ITEM_MODES = ["createFromPrevious", "createFromDefault", "setToDefault", "ignore", "displayHidden"]
+# What a data node inside a sequence must NOT carry: it has no identity or graph position of its own
+# (it lives in the sequence's private scene), and toWorld is derived. Mirrors IDENTITY_KEYS +
+# DERIVED_KEYS in logic/sequences.ts.
+_ITEM_STRIP = ("id", "name", "frame", "refs", "origin", "viewRefs", "toWorld")
+
+
+def _sequence_data_node(data, blob_id, blobdir):
+    """One data node of a sequence as an inline node document: {type, source, <content>}."""
+    if data.IsA("vtkMRMLTransformNode"):
+        doc = _transform_node(data, blob_id)
+    elif data.IsA("vtkMRMLMarkupsNode"):
+        doc = _markup_node(data, blob_id)
+    elif data.IsA("vtkMRMLScalarVolumeNode") and blobdir is not None:
+        doc = _image_node(data, blob_id, blobdir)
+    elif data.IsA("vtkMRMLModelNode") and blobdir is not None:
+        doc = _mesh_node(data, blob_id, blobdir)
+    else:
+        doc = {"type": "unknown", "source": {"mrmlClass": data.GetClassName()}}
+    return {k: v for k, v in doc.items() if k not in _ITEM_STRIP}
+
+
+def _sequence_node(n, node_id, blobdir=None):
+    """vtkMRMLSequenceNode -> `sequence`. Items hold their data node inline, as Slicer holds it in the
+    sequence's private scene; each item's bulk (volume, mesh) is its own blob."""
+    items = []
+    for i in range(n.GetNumberOfDataNodes()):
+        data = n.GetNthDataNode(i)
+        if data is None:
+            continue
+        items.append({"index": n.GetNthIndexValue(i),
+                      "node": _sequence_data_node(data, "%s.item%d" % (node_id, i), blobdir)})
+    return {"type": "sequence", "id": node_id, "name": n.GetName(),
+            "indexName": n.GetIndexName(), "indexUnit": n.GetIndexUnit(),
+            "indexType": "numeric" if n.GetIndexType() == n.NumericIndex else "text",
+            "numericIndexValueTolerance": n.GetNumericIndexValueTolerance(),
+            "items": items, "refs": {}, "source": {"mrmlClass": n.GetClassName()}}
+
+
+def _sequence_browser_node(n, node_id):
+    """vtkMRMLSequenceBrowserNode -> `sequenceBrowser`. sequences[0] is the master."""
+    import vtk
+    coll = vtk.vtkCollection()
+    n.GetSynchronizedSequenceNodes(coll, True)
+    seqs = []
+    for i in range(coll.GetNumberOfItems()):
+        sq = coll.GetItemAsObject(i)
+        proxy = n.GetProxyNode(sq)
+        mode = n.GetMissingItemMode(sq)
+        seqs.append({"sequence": sq.GetID(), "proxy": proxy.GetID() if proxy is not None else None,
+                     "playback": bool(n.GetPlayback(sq)), "recording": bool(n.GetRecording(sq)),
+                     "overwriteProxyName": bool(n.GetOverwriteProxyName(sq)),
+                     "saveChanges": bool(n.GetSaveChanges(sq)),
+                     "missingItemMode": _MISSING_ITEM_MODES[mode] if 0 <= mode < len(_MISSING_ITEM_MODES)
+                     else "createFromPrevious"})
+    return {"type": "sequenceBrowser", "id": node_id, "name": n.GetName(), "sequences": seqs,
+            "selectedItemNumber": int(n.GetSelectedItemNumber()),
+            "playbackActive": bool(n.GetPlaybackActive()), "playbackRateFps": float(n.GetPlaybackRateFps()),
+            "playbackLooped": bool(n.GetPlaybackLooped()),
+            "playbackItemSkippingEnabled": bool(n.GetPlaybackItemSkippingEnabled()),
+            "recordingActive": bool(n.GetRecordingActive()),
+            "indexDisplayMode": "indexValue" if n.GetIndexDisplayMode() == n.IndexDisplayAsIndexValue
+            else "itemNumber",
+            "refs": {}, "source": {"mrmlClass": n.GetClassName()}}
+
+
 def _add_displayable(nodes, displayable, build_fn, node_id, blobdir=None):
     """Build a displayable node, its independent display nodes, and any TF nodes."""
     node = build_fn(displayable, node_id, blobdir) if blobdir is not None else build_fn(displayable, node_id)
@@ -596,6 +664,17 @@ def serialize_mrson(outdir, name):
                 nodes[n.GetID()] = build(n, n.GetID())
             except Exception as e:  # noqa: BLE001
                 print(f"mrson: skipped {n.GetID()} ({cls}): {e}")
+
+    for sq in slicer.util.getNodesByClass("vtkMRMLSequenceNode"):
+        try:
+            nodes[sq.GetID()] = _sequence_node(sq, sq.GetID(), blobdir)
+        except Exception as e:  # noqa: BLE001
+            print(f"mrson: skipped sequence {sq.GetID()}: {e}")
+    for br in slicer.util.getNodesByClass("vtkMRMLSequenceBrowserNode"):
+        try:
+            nodes[br.GetID()] = _sequence_browser_node(br, br.GetID())
+        except Exception as e:  # noqa: BLE001
+            print(f"mrson: skipped sequence browser {br.GetID()}: {e}")
 
     # colour tables: only the ones some display node references (Slicer has ~100 colour nodes)
     for nd in list(nodes.values()):

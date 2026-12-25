@@ -1,0 +1,10 @@
+Warp 1.20.1 initialized:
+   CUDA not enabled in this build
+   Devices:
+     "cpu"      : "arm"
+   Kernel cache:
+     /Users/pieper/Library/Caches/warp/1.20.1
+Module __main__ aac3681 load on device 'cpu' took 16.46 ms  (cached)
+modal: theory(min I) 16.1522 Hz, measured periods 6, steps 86198
+{"frequencyHz": 16.135857772999238}
+exit 0

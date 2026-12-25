@@ -1,0 +1,12 @@
+import sys; sys.path.insert(0,'/Users/pieper/slicer/SlicerLive/types/bench/hard/runs/softtissue/haiku')
+import numpy as np, sim, json
+inp=json.load(open('/Users/pieper/slicer/SlicerLive/types/bench/hard/runs/softtissue/haiku/scratch/static1.json'))
+B,(nx,ny,nz,dx,dy,dz),nog,gof=sim.make_box(inp)
+pr=np.fromfile('/Users/pieper/slicer/SlicerLive/types/bench/hard/runs/softtissue/haiku/scratch/st_p.bin',dtype=np.float32).reshape(-1,3)
+ap_gpu=np.fromfile('/Users/pieper/slicer/SlicerLive/types/bench/hard/runs/softtissue/haiku/scratch/st_Ap.bin',dtype=np.float32).reshape(-1,3)
+ap_py=sim.linear_K(B,pr.astype(np.float64))
+print("max |Ap_gpu|", np.abs(ap_gpu).max(), "max |Ap_py|", np.abs(ap_py).max())
+print("max diff", np.abs(ap_gpu-ap_py).max())
+print("rel", np.abs(ap_gpu-ap_py).max()/np.abs(ap_py).max())
+print("node0 gpu", ap_gpu[0], "py", ap_py[0])
+print("py symmetric check p.Kq:", float((pr*ap_py).sum()), "gpu p.Kp:", float((pr*ap_gpu).sum()))

@@ -1,0 +1,1 @@
+{"kind": "LnqLesion", "extends": "markup", "addedFields": ["status", "comment"], "overriddenCommands": ["addControlPoint"], "newCommands": ["clearShortAxis", "accept", "reject"], "computed": ["diameter", "shortAxis", "enlarged"]}

@@ -1,0 +1,57 @@
+{
+ "1 bodies gait2392": {
+  "score": 1.0,
+  "maxPosErr_m": 1.78e-15,
+  "maxRot_rad": 4.21e-08,
+  "note": "",
+  "secs": 0.0
+ },
+ "3 muscles gait2392 (0.1mm)": {
+  "score": 1.0,
+  "maxErr_m": 1.83e-15
+ },
+ "2 markers": {
+  "score": 1.0,
+  "subject01": 1.0,
+  "rajagopal": 1.0,
+  "rajagopalBodies": 1.0,
+  "maxErr_m": [
+   9.22e-16,
+   1.16e-09
+  ],
+  "note": ""
+ },
+ "4 muscles Rajagopal (1mm)": {
+  "score": 1.0,
+  "wrapping": 1.0,
+  "nonWrapping": 1.0,
+  "maxErr_m": 6.66e-11
+ },
+ "5 python peer": {
+  "score": 1.0,
+  "note": "",
+  "secs": 0.4,
+  "ikMaxErr": 0.0,
+  "frames": [
+   13,
+   13
+  ],
+  "replayMarkers": 1.0
+ },
+ "6 scene": {
+  "score": 1.0,
+  "defined": true,
+  "diagnostics": [],
+  "classes": [
+   "MusculoskeletalModel",
+   "Motion"
+  ],
+  "has": true,
+  "created": [
+   "Motion"
+  ],
+  "cmdOp": true,
+  "changed": true,
+  "value": true
+ }
+}

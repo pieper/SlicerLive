@@ -1,0 +1,1 @@
+{"dims": [16, 16, 10], "spacing": [0.01, 0.01, 0.01], "labels": "/Users/pieper/slicer/SlicerLive/types/bench/hard/runs/softtissue/sonnet/t/lab.raw", "E": 200000.0, "nu": 0.45, "density": 1000, "gravity": [0, 0, -9.81], "groundZ": -0.03, "damping": 2.0, "dt": 0.004, "steps": 60}

@@ -1,0 +1,1 @@
+{"mask": {"raw": "types/bench/hard/runs/bloodflow/sonnet/test/ell_i.mask", "dtype": "uint8", "dims": [6, 40, 40], "ijkToRAS": [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]}, "voxel": 0.25, "axis": "i", "bodyForce": 0.05, "viscosity": 0.0035, "density": 0.00106}

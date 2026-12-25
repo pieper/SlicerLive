@@ -1,0 +1,1 @@
+{"dims": [48, 48, 48], "spacing": [0.002, 0.002, 0.003], "labels": "/Users/pieper/slicer/SlicerLive/types/bench/hard/runs/softtissue/fable/t/blob.raw", "E": 200000.0, "nu": 0.45, "density": 1000, "gravity": [0, 0, -9.81], "groundZ": -0.01, "damping": 3.0, "dt": 0.001, "steps": 3000}

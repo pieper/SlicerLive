@@ -1,0 +1,28 @@
+class LnqLesion extends Markup {
+  status: "unreviewed" | "accepted" | "rejected" = "unreviewed";
+  comment?: string;
+
+  override addControlPoint(position: Vec3, label?: string): void {
+    if (this.controlPoints.length >= 2) throw new RangeError("A lesion already has two points.");
+    super.addControlPoint(position, label);
+    this.markupType = "line";
+  }
+
+  accept(comment?: string): void {
+    this.status = "accepted";
+    if (comment !== undefined) this.comment = comment;
+  }
+
+  reject(comment: string): void {
+    this.status = "rejected";
+    this.comment = comment;
+  }
+
+  get diameter(): Mm {
+    return this.controlPoints.length === 2 ? this.length : 0;
+  }
+
+  get enlarged(): boolean {
+    return this.diameter >= 10;
+  }
+}

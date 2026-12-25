@@ -1,0 +1,10 @@
+dbg: main
+dbg: setup done
+dbg: rr 0.000002518470469670131
+dbg: iter 0 pAp 0.03741110563089478
+dbg: iter 1 pAp 1.3558147490839474
+dbg: iter 2 pAp 1.0807479289578623
+  linear CG: 20001 iterations, rhs 1.587e-3
+static: cells 40x4x4, nodes 6561, tets 3840
+{"tipDeflection":0.00007926812395453453}
+timeout 900 deno run -A --unstable-webgpu  static    25.00s user 14.06s system 6% cpu 9:47.26 total

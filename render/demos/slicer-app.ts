@@ -19,6 +19,7 @@ import { registerMarkupsPanel } from "./markups-panel.ts";
 import { registerSegEditorPanel } from "./seg-editor-panel.ts";
 import { registerTransformsPanel } from "./transforms-panel.ts";
 import { registerSavePanel } from "./save-panel.ts";
+import { registerSequencesPanel } from "./sequences-panel.ts";
 import { exportVolume, exportSegmentation, type ExportFormat } from "../../logic/export.ts";
 import { worldMatrix, rowMul, hardenImageIjkToRAS, hardenPoints, withTranslation, IDENTITY4 } from "../../logic/transforms.ts";
 import { paintStroke, commitPaint } from "../../logic/segmentation-editor.ts";
@@ -118,6 +119,7 @@ async function main() {
     registerMarkupsPanel(sh, { live: views.live, onStatus: status });
     registerSegEditorPanel(sh, { live: views.live, store, onStatus: status });
     registerTransformsPanel(sh, { live: views.live, onStatus: status });
+    registerSequencesPanel(sh, { live: views.live, onStatus: status });
     registerSavePanel(sh, { live: views.live, onStatus: status });
     Object.assign(globalThis, {
       __savableNodes: () => [...views.live.nodes.values()].filter((n) => (n.type === "image" || n.type === "segmentation") && n.zarr).map((n) => ({ id: n.id, name: n.name as string, type: n.type })),

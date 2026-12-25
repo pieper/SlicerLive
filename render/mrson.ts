@@ -100,6 +100,8 @@ const TYPE_TO_CLASS: Record<string, string> = {
   volumeRenderingDisplay: "vtkMRMLGPURayCastVolumeRenderingDisplayNode",
   modelDisplay: "vtkMRMLModelDisplayNode",
   markupDisplay: "vtkMRMLMarkupsDisplayNode",
+  sequence: "vtkMRMLSequenceNode",
+  sequenceBrowser: "vtkMRMLSequenceBrowserNode",
 };
 
 export function isMrsonScene(raw: unknown): raw is MrsonScene {

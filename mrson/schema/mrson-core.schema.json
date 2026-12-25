@@ -640,6 +640,91 @@
         }
       }
     },
+      "sequence": {
+        "doc": "vtkMRMLSequenceNode. Items are ordered (a numeric index is sorted, a text index keeps insertion order). Each item holds its data node INLINE: a node document without identity (no id, name or refs), as Slicer holds it in the sequence's private scene. Semantics: logic/sequences.ts.",
+        "fields": {
+          "indexName": {
+            "kind": "string",
+            "optional": true,
+            "doc": "default \"time\""
+          },
+          "indexUnit": {
+            "kind": "string",
+            "optional": true,
+            "doc": "default \"s\""
+          },
+          "indexType": {
+            "kind": "enum",
+            "values": [
+              "numeric",
+              "text"
+            ],
+            "optional": true,
+            "doc": "default numeric"
+          },
+          "numericIndexValueTolerance": {
+            "kind": "number",
+            "optional": true,
+            "doc": "default 0.001"
+          },
+          "items": {
+            "kind": "object[]",
+            "itemRequired": [
+              "index",
+              "node"
+            ],
+            "doc": "{ index: string, node: { type, ...content } }. index is a STRING even for a numeric index."
+          }
+        }
+      },
+      "sequenceBrowser": {
+        "doc": "vtkMRMLSequenceBrowserNode. Selecting an item is one patch of selectedItemNumber; proxy nodes are derived from it by logic/sequences.ts.",
+        "fields": {
+          "sequences": {
+            "kind": "object[]",
+            "itemRequired": [
+              "sequence"
+            ],
+            "doc": "ordered; index 0 is the master. { sequence: <id>, proxy: <id>|null, playback, recording, overwriteProxyName, saveChanges, missingItemMode: createFromPrevious|createFromDefault|setToDefault|ignore|displayHidden }. The node ids sit here and not in refs because each edge carries properties."
+          },
+          "selectedItemNumber": {
+            "kind": "int",
+            "optional": true,
+            "doc": "ordinal in the master sequence; -1 = nothing selected"
+          },
+          "playbackActive": {
+            "kind": "bool",
+            "optional": true
+          },
+          "playbackRateFps": {
+            "kind": "number",
+            "optional": true,
+            "doc": "default 10"
+          },
+          "playbackLooped": {
+            "kind": "bool",
+            "optional": true,
+            "doc": "default true"
+          },
+          "playbackItemSkippingEnabled": {
+            "kind": "bool",
+            "optional": true,
+            "doc": "default true"
+          },
+          "recordingActive": {
+            "kind": "bool",
+            "optional": true
+          },
+          "indexDisplayMode": {
+            "kind": "enum",
+            "values": [
+              "indexValue",
+              "itemNumber"
+            ],
+            "optional": true
+          }
+        }
+      },
     "stream": {
       "fields": {},
       "doc": "reserved by MRSON-LIVESCENE section 1a; no producer yet"

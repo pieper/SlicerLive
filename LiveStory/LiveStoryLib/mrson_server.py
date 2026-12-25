@@ -71,11 +71,234 @@ def _live_state():
 
 # ---- op application (SlicerLive -> Slicer) ---------------------------------
 
+# ---- Sequences: mrson -> MRML (the dual of serialize_mrson._sequence_node / _sequence_browser_node) ----
+
+_CLIENT_IDS = {}   # provisional id a client used in a `put` -> the real MRML id, so that a later op (or a
+                   # reference inside a later node, e.g. sequenceBrowser.sequences[].sequence) still resolves
+
+
+def _resolve(nid):
+    """The MRML node for an id that is either a real MRML id or a client's provisional one."""
+    if not nid:
+        return None
+    node = slicer.mrmlScene.GetNodeByID(nid)
+    if node is None and nid in _CLIENT_IDS:
+        node = slicer.mrmlScene.GetNodeByID(_CLIENT_IDS[nid])
+    return node
+
+
+def _set_control_points(node, points):
+    """Replace a markup's control points (world positions, as _markup_node writes them). No-op when equal."""
+    import vtk
+    want = []
+    for cp in points or []:
+        pos = cp.get("position") if isinstance(cp, dict) else cp
+        if not pos or len(pos) < 3:
+            return False
+        want.append(([float(pos[0]), float(pos[1]), float(pos[2])], cp.get("label") if isinstance(cp, dict) else None))
+    have = []
+    for i in range(node.GetNumberOfControlPoints()):
+        p = [0.0, 0.0, 0.0]
+        node.GetNthControlPointPositionWorld(i, p)
+        have.append((p, node.GetNthControlPointLabel(i)))
+    if len(have) == len(want) and all(h[0] == w[0] and (w[1] is None or h[1] == w[1]) for h, w in zip(have, want)):
+        return True
+    was = node.StartModify()
+    node.RemoveAllControlPoints()
+    for pos, label in want:
+        idx = node.AddControlPointWorld(vtk.vtkVector3d(*pos))
+        if label is not None:
+            node.SetNthControlPointLabel(idx, label)
+    node.EndModify(was)
+    return True
+
+
+def _data_node_from_doc(doc):
+    """An inline sequence item node ({type, ...content}) as a detached MRML node; the sequence copies it
+    into its private scene. Transforms and markups only -- bulk types are not creatable over the wire."""
+    if not isinstance(doc, dict):
+        return None
+    t = doc.get("type")
+    if t == "transform":
+        node = slicer.vtkMRMLLinearTransformNode()
+        if isinstance(doc.get("toParent"), (list, tuple)):
+            _apply_patch(node, "#/toParent", doc["toParent"])
+        return node
+    if t == "markup":
+        node = getattr(slicer, _MARKUP_CLASSES.get(doc.get("markupType") or "fiducial"))()
+        _set_control_points(node, doc.get("controlPoints") or [])
+        if "locked" in doc:
+            node.SetLocked(bool(doc["locked"]))
+        return node
+    return None
+
+
+def _sequence_item_docs(seq):
+    return [{"index": seq.GetNthIndexValue(i), "node": serialize_mrson._sequence_data_node(seq.GetNthDataNode(i), "x", None)}
+            for i in range(seq.GetNumberOfDataNodes())]
+
+
+def _comparable(doc):
+    return {k: v for k, v in (doc or {}).items() if k != "source"}
+
+
+def _set_sequence_items(seq, items):
+    """Make the sequence hold exactly `items`. Refused as a whole (False) if any item is of a type that
+    cannot be built here, so a patch can never silently drop data nodes."""
+    if not isinstance(items, list):
+        return False
+    built = []
+    for it in items:
+        node = _data_node_from_doc(it.get("node")) if isinstance(it, dict) else None
+        if node is None or "index" not in it:
+            return False
+        built.append((str(it["index"]), node))
+    have = _sequence_item_docs(seq)
+    if len(have) == len(items) and all(h["index"] == str(w["index"]) and _comparable(h["node"]) == _comparable(w["node"])
+                                       for h, w in zip(have, items)):
+        return True
+    was = seq.StartModify()
+    seq.RemoveAllDataNodes()
+    for index, node in built:
+        seq.SetDataNodeAtValue(node, index)
+    seq.EndModify(was)
+    return True
+
+
+def _patch_sequence(seq, key, value):
+    k0 = key[0] if key else ""
+    if k0 == "indexName": seq.SetIndexName(str(value)); return True
+    if k0 == "indexUnit": seq.SetIndexUnit(str(value)); return True
+    if k0 == "indexType": seq.SetIndexType(seq.NumericIndex if value == "numeric" else seq.TextIndex); return True
+    if k0 == "numericIndexValueTolerance": seq.SetNumericIndexValueTolerance(float(value)); return True
+    if k0 != "items":
+        return False
+    if len(key) == 1:
+        return _set_sequence_items(seq, value)
+    try:
+        i = int(key[1])
+    except (ValueError, TypeError):
+        return False
+    if not 0 <= i < seq.GetNumberOfDataNodes():
+        return False
+    index = seq.GetNthIndexValue(i)
+    rest = key[2:]
+    if rest == ["index"]:
+        return bool(seq.UpdateIndexValue(index, str(value)))
+    if rest[:1] != ["node"]:
+        return False
+    # one item's data node, or one field inside it: rebuild that data node from its document
+    doc = value if len(rest) == 1 else serialize_mrson._sequence_data_node(seq.GetNthDataNode(i), "x", None)
+    if len(rest) > 1:
+        cur = doc
+        for k in rest[1:-1]:
+            cur = cur[int(k)] if isinstance(cur, list) else cur.setdefault(k, {})
+        if isinstance(cur, list):
+            cur[int(rest[-1])] = value
+        else:
+            cur[rest[-1]] = value
+    node = _data_node_from_doc(doc)
+    if node is None:
+        return False
+    seq.SetDataNodeAtValue(node, index)
+    return True
+
+
+_MISSING_ITEM_ENUM = {"createFromPrevious": "MissingItemCreateFromPrevious", "createFromDefault": "MissingItemCreateFromDefault",
+                      "setToDefault": "MissingItemSetToDefault", "ignore": "MissingItemIgnore",
+                      "displayHidden": "MissingItemDisplayHidden"}
+
+
+def _set_sync_property(browser, seq, prop, value):
+    if prop == "playback": browser.SetPlayback(seq, bool(value)); return True
+    if prop == "recording": browser.SetRecording(seq, bool(value)); return True
+    if prop == "overwriteProxyName": browser.SetOverwriteProxyName(seq, bool(value)); return True
+    if prop == "saveChanges": browser.SetSaveChanges(seq, bool(value)); return True
+    if prop == "missingItemMode" and value in _MISSING_ITEM_ENUM:
+        browser.SetMissingItemMode(seq, getattr(browser, _MISSING_ITEM_ENUM[value])); return True
+    if prop == "proxy":
+        proxy = _resolve(value)
+        if proxy is None:
+            return False
+        if browser.GetProxyNode(seq) is not proxy:
+            browser.AddProxyNode(proxy, seq, False)          # use the existing node, do not copy it
+        return True
+    return False
+
+
+def _synchronized(browser):
+    import vtk
+    coll = vtk.vtkCollection()
+    browser.GetSynchronizedSequenceNodes(coll, True)
+    return [coll.GetItemAsObject(i) for i in range(coll.GetNumberOfItems())]
+
+
+def _set_browser_sequences(browser, entries):
+    """Make the browser play exactly the listed sequences (the first is the master). Proxies named in
+    an entry are attached BEFORE Slicer's logic sees the change, so it does not create its own."""
+    if not isinstance(entries, list):
+        return False
+    wanted = [(_resolve(e.get("sequence")) if isinstance(e, dict) else None, e) for e in entries]
+    if any(sq is None for sq, _e in wanted):
+        return False
+    was = browser.StartModify()
+    try:
+        keep = [sq.GetID() for sq, _e in wanted]
+        for sq in _synchronized(browser):
+            if sq.GetID() not in keep:
+                browser.RemoveSynchronizedSequenceNode(sq.GetID())
+        for sq, e in wanted:
+            if browser.GetMasterSequenceNode() is None:
+                browser.SetAndObserveMasterSequenceNodeID(sq.GetID())
+            elif not browser.IsSynchronizedSequenceNode(sq, True):
+                browser.AddSynchronizedSequenceNode(sq)
+            for prop in ("proxy", "playback", "recording", "overwriteProxyName", "saveChanges", "missingItemMode"):
+                if e.get(prop) is not None:
+                    _set_sync_property(browser, sq, prop, e[prop])
+    finally:
+        browser.EndModify(was)
+    return True
+
+
+def _patch_sequence_browser(browser, key, value):
+    k0 = key[0] if key else ""
+    if k0 == "selectedItemNumber": browser.SetSelectedItemNumber(int(value)); return True
+    if k0 == "playbackActive": browser.SetPlaybackActive(bool(value)); return True
+    if k0 == "playbackRateFps": browser.SetPlaybackRateFps(float(value)); return True
+    if k0 == "playbackLooped": browser.SetPlaybackLooped(bool(value)); return True
+    if k0 == "playbackItemSkippingEnabled": browser.SetPlaybackItemSkippingEnabled(bool(value)); return True
+    if k0 == "recordingActive": browser.SetRecordingActive(bool(value)); return True
+    if k0 == "indexDisplayMode":
+        browser.SetIndexDisplayMode(browser.IndexDisplayAsIndexValue if value == "indexValue" else browser.IndexDisplayAsIndex)
+        return True
+    if k0 != "sequences":
+        return False
+    if len(key) == 1:
+        return _set_browser_sequences(browser, value)
+    try:
+        seqs = _synchronized(browser)
+        sq = seqs[int(key[1])]
+    except (ValueError, TypeError, IndexError):
+        return False
+    return len(key) == 3 and _set_sync_property(browser, sq, key[2], value)
+
+
+# Order in which a whole node's fields are applied: what defines structure first, what starts activity last.
+_PUT_FIRST = ("indexType", "indexName", "indexUnit", "numericIndexValueTolerance", "items", "sequences")
+_PUT_LAST = ("playbackActive", "recordingActive")
+
+
+def _put_fields(node_m):
+    keys = list(node_m.keys())
+    rank = lambda k: (0, _PUT_FIRST.index(k)) if k in _PUT_FIRST else ((2, 0) if k in _PUT_LAST else (1, 0))  # noqa: E731
+    return [(k, node_m[k]) for k in sorted(keys, key=rank)]
+
+
 def _apply_op(op):
     """Apply one mrson op to the MRML scene. Returns True if it did something."""
     kind = op.get("op")
     nid = op.get("id")
-    node = slicer.mrmlScene.GetNodeByID(nid) if nid else None
+    node = _resolve(nid)
     if kind == "del":
         if node is not None:
             slicer.mrmlScene.RemoveNode(node)
@@ -118,7 +341,7 @@ def _apply_put(op):
                     idx = existing.AddControlPoint(vtk.vtkVector3d(float(pos[0]), float(pos[1]), float(pos[2])))
                     if isinstance(cp, dict) and cp.get("label"):
                         existing.SetNthControlPointLabel(idx, cp["label"])
-        for k, v in node_m.items():
+        for k, v in _put_fields(node_m):
             if k in ("id", "type", "name", "source", "refs", "controlPoints", "markupType", "zarr", "dims", "ijkToRAS", "segments", "points", "triangles"):
                 continue
             try:
@@ -138,18 +361,24 @@ def _apply_put(op):
                     node.SetNthControlPointLabel(idx, cp["label"])
     elif t == "transform":
         node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLLinearTransformNode", name)
+    elif t == "sequence":
+        node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSequenceNode", name)
+    elif t == "sequenceBrowser":
+        node = slicer.mrmlScene.AddNewNodeByClass("vtkMRMLSequenceBrowserNode", name)
     else:
         # Bulk types (image, segmentation, mesh) and DISPLAY/other nodes are not creatable over the wire:
         # a display node without its displayable, or a mesh without geometry, would be an orphan. (A relay
         # flood once created ~5k orphans through a generic AddNewNodeByClass fallback -- never again.)
         return None
-    for k, v in node_m.items():
+    for k, v in _put_fields(node_m):
         if k in ("id", "type", "name", "source", "refs", "controlPoints", "markupType", "zarr"):
             continue
         try:
             _apply_patch(node, "#/" + k, v)
         except Exception:  # noqa: BLE001
             pass
+    if op.get("id"):
+        _CLIENT_IDS[op["id"]] = node.GetID()
     return node.GetID()
 
 
@@ -165,6 +394,11 @@ def _apply_patch(node, path, value):
     k0 = key[0] if key else ""
     k1 = key[1] if len(key) > 1 else ""
     cls = node.GetClassName()
+
+    if cls == "vtkMRMLSequenceNode":
+        return _patch_sequence(node, key, value)
+    if cls == "vtkMRMLSequenceBrowserNode":
+        return _patch_sequence_browser(node, key, value)
 
     if "CameraNode" in cls:
         if k0 == "position": node.SetPosition(*value); node.Modified(); return True
@@ -301,6 +535,8 @@ def _apply_patch(node, path, value):
         # map to the markup's display node -- dual of serialize_mrson._markup_node.
         if k0 == "locked":
             node.SetLocked(bool(value)); node.Modified(); return True
+        if k0 == "controlPoints" and not k1 and isinstance(value, list):   # the whole list (a sequence proxy update)
+            return _set_control_points(node, value)
         if cls == "vtkMRMLMarkupsROINode" and k0 == "center":
             try: node.SetCenterWorld(value)
             except Exception: node.SetCenterWorld(*value)  # noqa: BLE001

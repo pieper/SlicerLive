@@ -1,0 +1,34 @@
+const between = (node, i, j) => {
+  const a = node.controlPoints[i].position, b = node.controlPoints[j].position;
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+};
+defineKind("LnqLesion", {
+  extends: "markup",
+  fields: {
+    status: { type: "enum", values: ["unreviewed", "accepted", "rejected"], default: "unreviewed" },
+    comment: { type: "string", optional: true },
+  },
+  commands: {
+    addControlPoint(node, args, ctx) {
+      if (node.controlPoints.length >= 4) throw new Error("A lesion already has four points.");
+      ctx.base("addControlPoint", args);
+      node.markupType = "line";
+    },
+    clearShortAxis(node) {
+      node.controlPoints.splice(2);
+    },
+    accept(node, args) {
+      node.status = "accepted";
+      if (args.comment !== undefined) node.comment = args.comment;
+    },
+    reject(node, args) {
+      node.status = "rejected";
+      node.comment = args.comment;
+    },
+  },
+  queries: {
+    diameter: (node) => node.controlPoints.length >= 2 ? between(node, 0, 1) : 0,
+    shortAxis: (node) => node.controlPoints.length === 4 ? between(node, 2, 3) : 0,
+    enlarged: (node, ctx) => node.controlPoints.length === 4 ? ctx.query("shortAxis") >= 10 : ctx.query("diameter") >= 15,
+  },
+});

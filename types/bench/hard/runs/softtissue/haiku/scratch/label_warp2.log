@@ -1,0 +1,3 @@
+run: substeps 14, dt 7.143e-06, total steps 280000
+{"volume0": 2.0560000495439823e-06, "volume1": 2.0554507155212676e-06, "minZ": -0.001767536043189466, "centroid": [0.020999981287972393, 0.017000001758004424, 0.007171911462998778], "nodes": 432, "tets": 1542}
+( timeout 900  $R/sim.py label $R/scratch/label2.json  2>&1 | grep  | tail -2)  84.70s user 0.15s system 99% cpu 1:25.21 total

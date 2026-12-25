@@ -1,0 +1,11 @@
+Warp 1.20.1 initialized:
+   CUDA not enabled in this build
+   Devices:
+     "cpu"      : "arm"
+   Kernel cache:
+     /Users/pieper/Library/Caches/warp/1.20.1
+Module __main__ 5037c5d load on device 'cpu' took 1.71 ms  (cached)
+  newton: 12 outer, 48000 CG iterations, final residual 1.017e+01 (start 7.801e-03)
+static: cells 20x2x2, nodes 1025, tets 480, dt 4.309e-06, steps 12
+{"tipDeflection": 0.0008688857778906822}
+/private/tmp/claude-501/s/599696981857/scratchpad/hardenv/venv/bin/python      10.82s user 0.06s system 98% cpu 11.002 total

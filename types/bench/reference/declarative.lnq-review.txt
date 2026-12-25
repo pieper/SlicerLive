@@ -1,0 +1,43 @@
+[{
+  "name": "LnqLesion",
+  "extends": "markup",
+  "fields": {
+    "status": { "type": "enum", "values": ["unreviewed", "accepted", "rejected"], "default": "unreviewed" },
+    "comment": { "type": "string", "optional": true }
+  },
+  "commands": {
+    "addControlPoint": {
+      "params": ["position", "label?"],
+      "require": [["controlPoints.length < 2", "A lesion already has two points."]],
+      "base": true,
+      "set": { "markupType": "'line'" }
+    },
+    "accept": { "params": ["comment?"], "set": { "status": "'accepted'", "comment": "comment !== undefined ? comment : node.comment" } },
+    "reject": { "params": ["comment"], "set": { "status": "'rejected'", "comment": "comment" } }
+  },
+  "queries": {
+    "diameter": "controlPoints.length === 2 ? length : 0",
+    "enlarged": "diameter >= 10"
+  }
+},
+{
+  "name": "LnqReview",
+  "fields": {
+    "lesions": { "type": "ref", "many": true },
+    "current": { "type": "int", "default": 0 }
+  },
+  "commands": {
+    "next": { "set": { "current": "Math.max(0, Math.min(current + 1, lesions.length - 1))" } },
+    "previous": { "set": { "current": "Math.max(current - 1, 0)" } },
+    "goTo": {
+      "params": ["index"],
+      "require": [["Number.isInteger(index) && index >= 0 && index < lesions.length", "No such lesion."]],
+      "set": { "current": "index" }
+    }
+  },
+  "queries": {
+    "remaining": "ref('lesions').filter(l => l.status === 'unreviewed').length",
+    "done": "lesions.length > 0 && remaining === 0",
+    "largest": "ref('lesions').reduce((best, l) => !best || l.diameter > best.diameter ? l : best, null)?.id ?? null"
+  }
+}]

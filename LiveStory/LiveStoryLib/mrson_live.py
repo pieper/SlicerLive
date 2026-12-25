@@ -115,6 +115,8 @@ _CLASS_TYPE = {
     "vtkMRMLLabelMapVolumeDisplayNode": "labelMapDisplay",
     "vtkMRMLColorTableNode": "colorTable",
     "vtkMRMLProceduralColorNode": "colorTable",
+    "vtkMRMLSequenceNode": "sequence",
+    "vtkMRMLSequenceBrowserNode": "sequenceBrowser",
 }
 
 
@@ -194,6 +196,12 @@ def _node_event(node):
         return {"event": "NodeAdded", "sourceId": nid, "nodeClass": cls, "node": M._interaction_node(node, nid)}
     if t == "selection":
         return {"event": "NodeAdded", "sourceId": nid, "nodeClass": cls, "node": M._selection_node(node, nid)}
+    if t == "sequence":                          # items are inline; an item's bulk is its own blob
+        import os
+        return {"event": "NodeAdded", "sourceId": nid, "nodeClass": cls,
+                "node": M._sequence_node(node, nid, os.path.join(HS._live_dir(), "blobs"))}
+    if t == "sequenceBrowser":                   # a scrub or play in Slicer: one small node
+        return {"event": "NodeAdded", "sourceId": nid, "nodeClass": cls, "node": M._sequence_browser_node(node, nid)}
     if t == "view":                              # slice scroll / 3d view changes
         vn = M._slice_view_node(node, nid) if cls == "vtkMRMLSliceNode" else M._3d_view_node(node, nid)
         return {"event": "NodeAdded", "sourceId": nid, "nodeClass": cls, "node": vn}

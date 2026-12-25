@@ -1,0 +1,260 @@
+{
+ "when": "2026-12-05T05:02:04.225Z",
+ "cells": [
+  {
+   "model": "subagent-haiku",
+   "shape": "classes",
+   "task": "lnq-lesion",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 1896,
+   "output": 206,
+   "answerChars": 740,
+   "fails": [],
+   "answers": [
+    "class LnqLesion extends Markup {\n  status: \"unreviewed\" | \"accepted\" | \"rejected\" = \"unreviewed\";\n  comment?: string;\n\n  override addControlPoint(position: Vec3, label?: string): void {\n    if (this.controlPoints.length >= 2) throw new RangeError(\"A lesion already has two points.\");\n    super.addControlPoint(position, label);\n    this.markupType = \"line\";\n  }\n\n  accept(comment?: string): void {\n    this.status = \"accepted\";\n    if (comment !== undefined) this.comment = comment;\n  }\n\n  reject(comment: string): void {\n    this.status = \"rejected\";\n    this.comment = comment;\n  }\n\n  get diameter(): Mm {\n    return this.controlPoints.length === 2 ? this.length : 0;\n  }\n\n  get enlarged(): boolean {\n    return this.diameter >= 10;\n  }\n}\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "classes",
+   "task": "pcct-calcium",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 1933,
+   "output": 266,
+   "answerChars": 958,
+   "fails": [],
+   "answers": [
+    "class CalciumScore extends Segmentation {\n  threshold: Int = 130;\n  scores: Record<string, number> = {};\n\n  setScore(labelValue: Int, score: number): void {\n    if (!this.segments.some((s) => s.labelValue === labelValue)) throw new RangeError(`${this.id} has no segment ${labelValue}`);\n    if (score < 0) throw new RangeError(`${this.id} score ${score} is negative`);\n    this.scores[String(labelValue)] = score;\n  }\n\n  clearScore(labelValue: Int): void {\n    delete this.scores[String(labelValue)];\n  }\n\n  get total(): number {\n    return Object.values(this.scores).reduce((sum, s) => sum + s, 0);\n  }\n\n  get risk(): \"none\" | \"mild\" | \"moderate\" | \"severe\" {\n    const t = this.total;\n    if (t === 0) return \"none\";\n    if (t < 100) return \"mild\";\n    if (t < 400) return \"moderate\";\n    return \"severe\";\n  }\n\n  get unscored(): Int[] {\n    return this.segments.filter((s) => this.scores[String(s.labelValue)] === undefined).map((s) => s.labelValue);\n  }\n}\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "classes",
+   "task": "lnq-short-axis",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 2106,
+   "output": 322,
+   "answerChars": 1157,
+   "fails": [],
+   "answers": [
+    "class LnqLesion extends Markup {\n  status: \"unreviewed\" | \"accepted\" | \"rejected\" = \"unreviewed\";\n  comment?: string;\n\n  override addControlPoint(position: Vec3, label?: string): void {\n    if (this.controlPoints.length >= 4) throw new RangeError(\"A lesion already has four points.\");\n    super.addControlPoint(position, label);\n    this.markupType = \"line\";\n  }\n\n  clearShortAxis(): void {\n    this.controlPoints.splice(2);\n  }\n\n  accept(comment?: string): void {\n    this.status = \"accepted\";\n    if (comment !== undefined) this.comment = comment;\n  }\n\n  reject(comment: string): void {\n    this.status = \"rejected\";\n    this.comment = comment;\n  }\n\n  private between(i: Int, j: Int): Mm {\n    const a = this.controlPoints[i].position, b = this.controlPoints[j].position;\n    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);\n  }\n\n  get diameter(): Mm {\n    return this.controlPoints.length >= 2 ? this.between(0, 1) : 0;\n  }\n\n  get shortAxis(): Mm {\n    return this.controlPoints.length === 4 ? this.between(2, 3) : 0;\n  }\n\n  get enlarged(): boolean {\n    return this.controlPoints.length === 4 ? this.shortAxis >= 10 : this.diameter >= 15;\n  }\n}\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "classes",
+   "task": "lnq-review",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 2118,
+   "output": 474,
+   "answerChars": 1705,
+   "fails": [],
+   "answers": [
+    "class LnqLesion extends Markup {\n  status: \"unreviewed\" | \"accepted\" | \"rejected\" = \"unreviewed\";\n  comment?: string;\n\n  override addControlPoint(position: Vec3, label?: string): void {\n    if (this.controlPoints.length >= 2) throw new RangeError(\"A lesion already has two points.\");\n    super.addControlPoint(position, label);\n    this.markupType = \"line\";\n  }\n\n  accept(comment?: string): void {\n    this.status = \"accepted\";\n    if (comment !== undefined) this.comment = comment;\n  }\n\n  reject(comment: string): void {\n    this.status = \"rejected\";\n    this.comment = comment;\n  }\n\n  get diameter(): Mm {\n    return this.controlPoints.length === 2 ? this.length : 0;\n  }\n\n  get enlarged(): boolean {\n    return this.diameter >= 10;\n  }\n}\n\nclass LnqReview extends SceneNode {\n  lesions: Ref<LnqLesion>[] = [];\n  current: Int = 0;\n\n  next(): void {\n    if (this.current < this.lesions.length - 1) this.current++;\n  }\n\n  previous(): void {\n    this.current = Math.max(0, this.current - 1);\n  }\n\n  goTo(index: Int): void {\n    if (this.lesions[index] === undefined) throw new RangeError(`${this.id} has no lesion at index ${index}`);\n    this.current = index;\n  }\n\n  get remaining(): Int {\n    return this.lesions.filter((l) => l !== undefined && l.status === \"unreviewed\").length;\n  }\n\n  get done(): boolean {\n    const linked = this.lesions.filter((l) => l !== undefined).length;\n    return linked > 0 && this.remaining === 0;\n  }\n\n  get largest(): string | null {\n    let best: LnqLesion | undefined;\n    for (const l of this.lesions) {\n      if (l === undefined) continue;\n      if (best === undefined || l.diameter > best.diameter) best = l;\n    }\n    return best === undefined ? null : best.id;\n  }\n}\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "classes",
+   "task": "lnq-explain",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 2132,
+   "output": 64,
+   "answerChars": 229,
+   "fails": [],
+   "answers": [
+    "{\"kind\": \"LnqLesion\", \"extends\": \"Markup\", \"addedFields\": [\"status\", \"comment\"], \"overriddenCommands\": [\"addControlPoint\"], \"newCommands\": [\"clearShortAxis\", \"accept\", \"reject\"], \"computed\": [\"diameter\", \"shortAxis\", \"enlarged\"]}\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "hooks",
+   "task": "lnq-lesion",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 904,
+   "output": 284,
+   "answerChars": 1021,
+   "fails": [],
+   "answers": [
+    "const between = (node, i, j) => {\n  const a = node.controlPoints[i].position, b = node.controlPoints[j].position;\n  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);\n};\ndefineKind(\"LnqLesion\", {\n  extends: \"markup\",\n  fields: {\n    status: { type: \"enum\", values: [\"unreviewed\", \"accepted\", \"rejected\"], default: \"unreviewed\" },\n    comment: { type: \"string\", optional: true },\n  },\n  commands: {\n    addControlPoint(node, args, ctx) {\n      if (node.controlPoints.length >= 2) throw new Error(\"A lesion already has two points.\");\n      ctx.base(\"addControlPoint\", args);\n      node.markupType = \"line\";\n    },\n    accept(node, args) {\n      node.status = \"accepted\";\n      if (args.comment !== undefined) node.comment = args.comment;\n    },\n    reject(node, args) {\n      node.status = \"rejected\";\n      node.comment = args.comment;\n    },\n  },\n  queries: {\n    diameter: (node, ctx) => node.controlPoints.length === 2 ? ctx.query(\"length\") : 0,\n    enlarged: (node, ctx) => ctx.query(\"diameter\") >= 10,\n  },\n});\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "hooks",
+   "task": "pcct-calcium",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 941,
+   "output": 301,
+   "answerChars": 1084,
+   "fails": [],
+   "answers": [
+    "defineKind(\"CalciumScore\", {\n  extends: \"segmentation\",\n  fields: {\n    threshold: { type: \"int\", default: 130 },\n    scores: { type: \"object\", default: {} },\n  },\n  commands: {\n    setScore(node, args) {\n      const key = String(args.labelValue);\n      if (!node.segments.some((s) => String(s.labelValue) === key)) throw new Error(\"No segment has that labelValue.\");\n      if (args.score < 0) throw new Error(\"A score cannot be negative.\");\n      node.scores = { ...node.scores, [key]: args.score };\n    },\n    clearScore(node, args) {\n      const scores = { ...node.scores };\n      delete scores[String(args.labelValue)];\n      node.scores = scores;\n    },\n  },\n  queries: {\n    total: (node) => Object.values(node.scores).reduce((a, b) => a + b, 0),\n    risk: (node, ctx) => {\n      const t = ctx.query(\"total\");\n      if (t === 0) return \"none\";\n      if (t < 100) return \"mild\";\n      if (t < 400) return \"moderate\";\n      return \"severe\";\n    },\n    unscored: (node) =>\n      node.segments.filter((s) => !(String(s.labelValue) in node.scores)).map((s) => s.labelValue),\n  },\n});\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "hooks",
+   "task": "lnq-short-axis",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 1144,
+   "output": 343,
+   "answerChars": 1235,
+   "fails": [],
+   "answers": [
+    "const between = (node, i, j) => {\n  const a = node.controlPoints[i].position, b = node.controlPoints[j].position;\n  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);\n};\ndefineKind(\"LnqLesion\", {\n  extends: \"markup\",\n  fields: {\n    status: { type: \"enum\", values: [\"unreviewed\", \"accepted\", \"rejected\"], default: \"unreviewed\" },\n    comment: { type: \"string\", optional: true },\n  },\n  commands: {\n    addControlPoint(node, args, ctx) {\n      if (node.controlPoints.length >= 4) throw new Error(\"A lesion already has four points.\");\n      ctx.base(\"addControlPoint\", args);\n      node.markupType = \"line\";\n    },\n    clearShortAxis(node) {\n      node.controlPoints.splice(2);\n    },\n    accept(node, args) {\n      node.status = \"accepted\";\n      if (args.comment !== undefined) node.comment = args.comment;\n    },\n    reject(node, args) {\n      node.status = \"rejected\";\n      node.comment = args.comment;\n    },\n  },\n  queries: {\n    diameter: (node) => node.controlPoints.length >= 2 ? between(node, 0, 1) : 0,\n    shortAxis: (node) => node.controlPoints.length === 4 ? between(node, 2, 3) : 0,\n    enlarged: (node, ctx) => node.controlPoints.length === 4 ? ctx.query(\"shortAxis\") >= 10 : ctx.query(\"diameter\") >= 15,\n  },\n});\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "hooks",
+   "task": "lnq-review",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 1127,
+   "output": 519,
+   "answerChars": 1867,
+   "fails": [],
+   "answers": [
+    "defineKind(\"LnqLesion\", {\n  extends: \"markup\",\n  fields: {\n    status: { type: \"enum\", values: [\"unreviewed\", \"accepted\", \"rejected\"], default: \"unreviewed\" },\n    comment: { type: \"string\", optional: true },\n  },\n  commands: {\n    addControlPoint(node, args, ctx) {\n      if (node.controlPoints.length >= 2) throw new Error(\"A lesion already has two points.\");\n      ctx.base(\"addControlPoint\", args);\n      node.markupType = \"line\";\n    },\n    accept(node, args) {\n      node.status = \"accepted\";\n      if (args.comment !== undefined) node.comment = args.comment;\n    },\n    reject(node, args) {\n      node.status = \"rejected\";\n      node.comment = args.comment;\n    },\n  },\n  queries: {\n    diameter: (node, ctx) => node.controlPoints.length === 2 ? ctx.query(\"length\") : 0,\n    enlarged: (node, ctx) => ctx.query(\"diameter\") >= 10,\n  },\n});\ndefineKind(\"LnqReview\", {\n  fields: {\n    lesions: { type: \"ref\", many: true },\n    current: { type: \"int\", default: 0 },\n  },\n  commands: {\n    next(node) {\n      node.current = Math.min(node.current + 1, Math.max(node.lesions.length - 1, 0));\n    },\n    previous(node) {\n      node.current = Math.max(node.current - 1, 0);\n    },\n    goTo(node, args) {\n      if (!Number.isInteger(args.index) || args.index < 0 || args.index >= node.lesions.length) {\n        throw new Error(\"Index is not a linked lesion.\");\n      }\n      node.current = args.index;\n    },\n  },\n  queries: {\n    remaining: (node, ctx) => node.lesions.filter((id) => ctx.scene.get(id)?.status === \"unreviewed\").length,\n    done: (node, ctx) => node.lesions.length > 0 && ctx.query(\"remaining\") === 0,\n    largest: (node, ctx) => {\n      let best = null, bestD = -Infinity;\n      for (const id of node.lesions) {\n        const d = ctx.scene.query(id, \"diameter\");\n        if (d > bestD) { bestD = d; best = id; }\n      }\n      return best;\n    },\n  },\n});\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "hooks",
+   "task": "lnq-explain",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 1162,
+   "output": 64,
+   "answerChars": 229,
+   "fails": [],
+   "answers": [
+    "{\"kind\": \"LnqLesion\", \"extends\": \"markup\", \"addedFields\": [\"status\", \"comment\"], \"overriddenCommands\": [\"addControlPoint\"], \"newCommands\": [\"clearShortAxis\", \"accept\", \"reject\"], \"computed\": [\"diameter\", \"shortAxis\", \"enlarged\"]}\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "declarative",
+   "task": "lnq-lesion",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 967,
+   "output": 186,
+   "answerChars": 667,
+   "fails": [],
+   "answers": [
+    "{\"name\":\"LnqLesion\",\"extends\":\"markup\",\"fields\":{\"status\":{\"type\":\"enum\",\"values\":[\"unreviewed\",\"accepted\",\"rejected\"],\"default\":\"unreviewed\"},\"comment\":{\"type\":\"string\",\"optional\":true}},\"commands\":{\"addControlPoint\":{\"params\":[\"position\",\"label?\"],\"require\":[[\"controlPoints.length < 2\",\"A lesion already has two points.\"]],\"base\":true,\"set\":{\"markupType\":\"'line'\"}},\"accept\":{\"params\":[\"comment?\"],\"set\":{\"status\":\"'accepted'\",\"comment\":\"comment !== undefined ? comment : node.comment\"}},\"reject\":{\"params\":[\"comment\"],\"set\":{\"status\":\"'rejected'\",\"comment\":\"comment\"}}},\"queries\":{\"diameter\":\"controlPoints.length === 2 ? length : 0\",\"enlarged\":\"diameter >= 10\"}}\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "declarative",
+   "task": "pcct-calcium",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 1005,
+   "output": 228,
+   "answerChars": 819,
+   "fails": [],
+   "answers": [
+    "{\"name\":\"CalciumScore\",\"extends\":\"segmentation\",\"fields\":{\"threshold\":{\"type\":\"int\",\"default\":130},\"scores\":{\"type\":\"object\",\"default\":{}}},\"commands\":{\"setScore\":{\"params\":[\"labelValue\",\"score\"],\"require\":[[\"segments.some(s => s.labelValue === labelValue)\",\"No segment has that labelValue.\"],[\"score >= 0\",\"A score cannot be negative.\"]],\"set\":{\"scores\":\"{...scores, [labelValue]: score}\"}},\"clearScore\":{\"params\":[\"labelValue\"],\"set\":{\"scores\":\"Object.fromEntries(Object.entries(scores).filter(([k]) => k !== String(labelValue)))\"}}},\"queries\":{\"total\":\"Object.values(scores).reduce((a, b) => a + b, 0)\",\"risk\":\"total === 0 ? 'none' : total > 0 && total < 100 ? 'mild' : total >= 100 && total < 400 ? 'moderate' : 'severe'\",\"unscored\":\"segments.filter(s => !(String(s.labelValue) in scores)).map(s => s.labelValue)\"}}\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "declarative",
+   "task": "lnq-short-axis",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 1199,
+   "output": 279,
+   "answerChars": 1003,
+   "fails": [],
+   "answers": [
+    "{\"name\":\"LnqLesion\",\"extends\":\"markup\",\"fields\":{\"status\":{\"type\":\"enum\",\"values\":[\"unreviewed\",\"accepted\",\"rejected\"],\"default\":\"unreviewed\"},\"comment\":{\"type\":\"string\",\"optional\":true}},\"commands\":{\"addControlPoint\":{\"params\":[\"position\",\"label?\"],\"require\":[[\"controlPoints.length < 4\",\"A lesion already has four points.\"]],\"base\":true,\"set\":{\"markupType\":\"'line'\"}},\"clearShortAxis\":{\"set\":{\"controlPoints\":\"controlPoints.slice(0, 2)\"}},\"accept\":{\"params\":[\"comment?\"],\"set\":{\"status\":\"'accepted'\",\"comment\":\"comment !== undefined ? comment : node.comment\"}},\"reject\":{\"params\":[\"comment\"],\"set\":{\"status\":\"'rejected'\",\"comment\":\"comment\"}}},\"queries\":{\"diameter\":\"controlPoints.length >= 2 ? Math.hypot(...controlPoints[0].position.map((v, i) => v - controlPoints[1].position[i])) : 0\",\"shortAxis\":\"controlPoints.length === 4 ? Math.hypot(...controlPoints[2].position.map((v, i) => v - controlPoints[3].position[i])) : 0\",\"enlarged\":\"controlPoints.length === 4 ? shortAxis >= 10 : diameter >= 15\"}}\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "declarative",
+   "task": "lnq-review",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 1190,
+   "output": 383,
+   "answerChars": 1379,
+   "fails": [],
+   "answers": [
+    "[{\"name\":\"LnqLesion\",\"extends\":\"markup\",\"fields\":{\"status\":{\"type\":\"enum\",\"values\":[\"unreviewed\",\"accepted\",\"rejected\"],\"default\":\"unreviewed\"},\"comment\":{\"type\":\"string\",\"optional\":true}},\"commands\":{\"addControlPoint\":{\"params\":[\"position\",\"label?\"],\"require\":[[\"controlPoints.length < 2\",\"A lesion already has two points.\"]],\"base\":true,\"set\":{\"markupType\":\"'line'\"}},\"accept\":{\"params\":[\"comment?\"],\"set\":{\"status\":\"'accepted'\",\"comment\":\"comment !== undefined ? comment : node.comment\"}},\"reject\":{\"params\":[\"comment\"],\"set\":{\"status\":\"'rejected'\",\"comment\":\"comment\"}}},\"queries\":{\"diameter\":\"controlPoints.length === 2 ? length : 0\",\"enlarged\":\"diameter >= 10\"}},{\"name\":\"LnqReview\",\"fields\":{\"lesions\":{\"type\":\"ref\",\"many\":true},\"current\":{\"type\":\"int\",\"default\":0}},\"commands\":{\"next\":{\"set\":{\"current\":\"current < ref('lesions').length - 1 ? current + 1 : current\"}},\"previous\":{\"set\":{\"current\":\"Math.max(current - 1, 0)\"}},\"goTo\":{\"params\":[\"index\"],\"require\":[[\"Number.isInteger(index) && index >= 0 && index < ref('lesions').length\",\"Not the index of a linked lesion.\"]],\"set\":{\"current\":\"index\"}}},\"queries\":{\"remaining\":\"ref('lesions').filter(l => l.status === 'unreviewed').length\",\"done\":\"ref('lesions').length > 0 && remaining === 0\",\"largest\":\"ref('lesions').length === 0 ? null : ref('lesions').reduce((best, l) => l.diameter > best.diameter ? l : best).id\"}}]\n"
+   ],
+   "estimated": true
+  },
+  {
+   "model": "subagent-haiku",
+   "shape": "declarative",
+   "task": "lnq-explain",
+   "run": 1,
+   "pass": true,
+   "tries": 1,
+   "firstTry": true,
+   "input": 1207,
+   "output": 64,
+   "answerChars": 229,
+   "fails": [],
+   "answers": [
+    "{\"kind\": \"LnqLesion\", \"extends\": \"markup\", \"addedFields\": [\"status\", \"comment\"], \"overriddenCommands\": [\"addControlPoint\"], \"newCommands\": [\"clearShortAxis\", \"accept\", \"reject\"], \"computed\": [\"diameter\", \"shortAxis\", \"enlarged\"]}\n"
+   ],
+   "estimated": true
+  }
+ ]
+}

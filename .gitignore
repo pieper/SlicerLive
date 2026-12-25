@@ -30,3 +30,19 @@ examples/colorize/data/
 examples/colorize/*.js
 tools/modal_spike/out/
 desktop/build/
+
+# Claude Code per-user settings: permission rules can capture
+# commands verbatim (paths, hosts, credentials). Keep them local.
+.claude/settings.json
+.claude/settings.local.json
+
+# sl runtime bundle (deno run -A api/build.ts)
+api/dist/
+explorer/dist/
+types/dist/
+
+# benchmark bulk that is regenerated (CTA test volumes; OpenSim forward-dynamics states, see prep.py)
+types/bench/hard/runs/**/*.hu.f32
+types/bench/hard/demo/opensim/data/forward_here_states.sto
+types/bench/hard/demo/opensim/dist/
+types/bench/hard/data/opensim/opensim.log

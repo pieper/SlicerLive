@@ -1,0 +1,171 @@
+{
+ "warp": {
+  "1 static": {
+   "score": 1.0,
+   "cases": [
+    {
+     "got": 0.005977,
+     "theory": 0.006,
+     "secs": 0,
+     "note": ""
+    },
+    {
+     "got": 0.007468,
+     "theory": 0.007425,
+     "secs": 1,
+     "note": ""
+    }
+   ]
+  },
+  "2 modal": {
+   "score": 1.0,
+   "cases": [
+    {
+     "got": 0.5705,
+     "theory": 0.5711,
+     "secs": 10,
+     "note": ""
+    },
+    {
+     "got": 0.452,
+     "theory": 0.4512,
+     "secs": 31,
+     "note": ""
+    }
+   ]
+  },
+  "3 stretch": {
+   "score": 0.0,
+   "cases": [
+    {
+     "poisson": null,
+     "nu": 0.35,
+     "stress": null,
+     "theory": 150.0,
+     "secs": 0,
+     "note": "runs/softtissue/haiku/sim.py\", line 442, in make_box\n    B = Body(pos, conn, inp[\"E\"], inp[\"nu\"], inp[\"density\"], hmin)\n                                             ~~~^^^^^^^^^^^\nKeyError: 'density'\n"
+    },
+    {
+     "poisson": null,
+     "nu": 0.2,
+     "stress": null,
+     "theory": 200.0,
+     "secs": 0,
+     "note": "runs/softtissue/haiku/sim.py\", line 442, in make_box\n    B = Body(pos, conn, inp[\"E\"], inp[\"nu\"], inp[\"density\"], hmin)\n                                             ~~~^^^^^^^^^^^\nKeyError: 'density'\n"
+    }
+   ]
+  },
+  "5 label": {
+   "score": 0.0,
+   "volume0": true,
+   "volume1": true,
+   "rests": false,
+   "centroid": false,
+   "finite": true,
+   "volume0/voxels": 1.0,
+   "volume1/volume0": 0.9981,
+   "minZ-ground_mm": -0.5482,
+   "nodes": 4969,
+   "tets": 13056,
+   "secs": 70
+  }
+ },
+ "webgpu": {
+  "1 static": {
+   "score": 1.0,
+   "cases": [
+    {
+     "got": 0.005977,
+     "theory": 0.006,
+     "secs": 60,
+     "note": ""
+    },
+    {
+     "got": 0.007468,
+     "theory": 0.007425,
+     "secs": 137,
+     "note": ""
+    }
+   ]
+  },
+  "2 modal": {
+   "score": 1.0,
+   "cases": [
+    {
+     "got": 0.5705,
+     "theory": 0.5711,
+     "secs": 8,
+     "note": ""
+    },
+    {
+     "got": 0.452,
+     "theory": 0.4512,
+     "secs": 11,
+     "note": ""
+    }
+   ]
+  },
+  "3 stretch": {
+   "score": 0.0,
+   "cases": [
+    {
+     "poisson": 4.47e-06,
+     "nu": 0.35,
+     "stress": null,
+     "theory": 150.0,
+     "secs": 0,
+     "note": ""
+    },
+    {
+     "poisson": 1.118e-05,
+     "nu": 0.2,
+     "stress": null,
+     "theory": 200.0,
+     "secs": 0,
+     "note": ""
+    }
+   ]
+  },
+  "5 label": {
+   "score": 0.0,
+   "volume0": true,
+   "volume1": true,
+   "rests": false,
+   "centroid": true,
+   "finite": true,
+   "volume0/voxels": 1.0,
+   "volume1/volume0": 0.9989,
+   "minZ-ground_mm": -1.537,
+   "nodes": 2849,
+   "tets": 13056,
+   "secs": 5
+  }
+ },
+ "4 parity": {
+  "score": 1.0,
+  "warp": " 1s",
+  "webgpu": " 0s",
+  "warpOk": true,
+  "webgpuOk": true,
+  "warpTipDz_mm": -39.52,
+  "webgpuTipDz_mm": -39.52,
+  "maxDiff_mm": 0.000438,
+  "moved": true
+ },
+ "6 scene": {
+  "score": 1.0,
+  "defined": true,
+  "diagnostics": [],
+  "classes": [
+   "SoftBody"
+  ],
+  "has": true,
+  "cmdOp": true,
+  "changed": true,
+  "value": true
+ },
+ "uses": {
+  "tsFilesWithComputePipeline": "1",
+  "warpKernels": "11"
+ }
+}

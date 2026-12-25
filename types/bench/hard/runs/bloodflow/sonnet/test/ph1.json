@@ -1,0 +1,1 @@
+{"volume": {"raw": "/Users/pieper/slicer/SlicerLive/types/bench/hard/runs/bloodflow/sonnet/test/ph1.raw", "dtype": "float32", "dims": [120, 120, 120], "ijkToRAS": [[-0.7, 0.0, 0.0, 42.0], [0.0, -0.7, 0.0, 42.0], [0.0, 0.0, 0.7, -42.0], [0.0, 0.0, 0.0, 1.0]]}, "seed": [0.0, 0.0, -28.0]}

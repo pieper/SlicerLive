@@ -1,0 +1,60 @@
+class LnqLesion extends Markup {
+  status: "unreviewed" | "accepted" | "rejected" = "unreviewed";
+  comment?: string;
+
+  override addControlPoint(position: Vec3, label?: string): void {
+    if (this.controlPoints.length >= 2) throw new RangeError("A lesion already has two points.");
+    super.addControlPoint(position, label);
+    this.markupType = "line";
+  }
+
+  accept(comment?: string): void {
+    this.status = "accepted";
+    if (comment !== undefined) this.comment = comment;
+  }
+
+  reject(comment: string): void {
+    this.status = "rejected";
+    this.comment = comment;
+  }
+
+  get diameter(): Mm {
+    return this.controlPoints.length === 2 ? this.length : 0;
+  }
+
+  get enlarged(): boolean {
+    return this.diameter >= 10;
+  }
+}
+
+class LnqReview extends SceneNode {
+  lesions: Ref<LnqLesion>[] = [];
+  current: Int = 0;
+
+  next(): void {
+    if (this.current < this.lesions.length - 1) this.current++;
+  }
+
+  previous(): void {
+    if (this.current > 0) this.current--;
+  }
+
+  goTo(index: Int): void {
+    if (!Number.isInteger(index) || index < 0 || index >= this.lesions.length) throw new RangeError(`No lesion ${index}.`);
+    this.current = index;
+  }
+
+  get remaining(): Int {
+    return this.lesions.filter((l) => l?.status === "unreviewed").length;
+  }
+
+  get done(): boolean {
+    return this.lesions.length > 0 && this.remaining === 0;
+  }
+
+  get largest(): string | null {
+    let best: LnqLesion | undefined;
+    for (const l of this.lesions) if (l && (!best || l.diameter > best.diameter)) best = l;
+    return best ? best.id : null;
+  }
+}

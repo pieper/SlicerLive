@@ -1,0 +1,26 @@
+defineKind("LnqLesion", {
+  extends: "markup",
+  fields: {
+    status: { type: "enum", values: ["unreviewed", "accepted", "rejected"], default: "unreviewed" },
+    comment: { type: "string", optional: true },
+  },
+  commands: {
+    addControlPoint(node, args, ctx) {
+      if (node.controlPoints.length >= 2) throw new Error("A lesion already has two points.");
+      ctx.base("addControlPoint", args);
+      node.markupType = "line";
+    },
+    accept(node, args) {
+      node.status = "accepted";
+      if (args.comment !== undefined) node.comment = args.comment;
+    },
+    reject(node, args) {
+      node.status = "rejected";
+      node.comment = args.comment;
+    },
+  },
+  queries: {
+    diameter: (node, ctx) => node.controlPoints.length === 2 ? ctx.query("length") : 0,
+    enlarged: (node, ctx) => ctx.query("diameter") >= 10,
+  },
+});
