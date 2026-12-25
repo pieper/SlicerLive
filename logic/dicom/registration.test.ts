@@ -7,7 +7,7 @@ import {
   SPATIAL_REGISTRATION_SOP_CLASS,
   writeDicomReg,
 } from "./registration.ts";
-import { getDcmjs } from "../mrcom/dcmjs.ts";
+import { getDcmjs } from "./dcmjs.ts";
 
 /** A minimal CT instance to inherit identity from. */
 async function referenceInstance(over: Record<string, unknown> = {}): Promise<ArrayBuffer> {

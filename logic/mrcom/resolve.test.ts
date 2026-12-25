@@ -8,7 +8,7 @@ import type { MrsonNode } from "../../render/mrson.ts";
 import { sha256Name } from "../bytes.ts";
 import { groupSeries, parseInstances, reconstructSeries } from "../readers/dicom-series.ts";
 import { makeDicomSeries, type SyntheticSeries } from "../readers/synthetic-dicom.ts";
-import { setDcmjs } from "./dcmjs.ts";
+import { setDcmjs } from "../dicom/dcmjs.ts";
 import type { MrcomManifest } from "./format.ts";
 import { resolveBundleBulk } from "./resolve.ts";
 import {

@@ -11,7 +11,7 @@ import {
   sha256Bytes,
   utf8Encode,
 } from "../bytes.ts";
-import { getDcmjs } from "./dcmjs.ts";
+import { getDcmjs } from "../dicom/dcmjs.ts";
 import {
   MRCOM_BLOB_TAGS,
   MRCOM_CREATOR,

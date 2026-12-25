@@ -6,7 +6,7 @@
 // PlanePositionSequence projected on the plane normal, not by their order in the file, because
 // nothing requires a conformant SEG to store them in slice order and several do not.
 
-import { type Dcmjs, getDcmjs } from "../mrcom/dcmjs.ts";
+import { type Dcmjs, getDcmjs } from "./dcmjs.ts";
 import { SEG_SOP_CLASS } from "./segmentation.ts";
 import { SPATIAL_REGISTRATION_SOP_CLASS } from "./registration.ts";
 

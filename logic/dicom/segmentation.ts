@@ -20,9 +20,9 @@
 //   - only frames a segment actually occupies are written, which is both conformant and what keeps
 //     a one-organ segmentation of a 500-slice series small.
 //
-// DOM-free: bytes in, bytes out, dcmjs injected or loaded by logic/mrcom/dcmjs.ts.
+// DOM-free: bytes in, bytes out, dcmjs injected or loaded by logic/dicom/dcmjs.ts.
 
-import { type Dcmjs, getDcmjs } from "../mrcom/dcmjs.ts";
+import { type Dcmjs, getDcmjs } from "./dcmjs.ts";
 import { type Provenance, provenanceAttributes } from "./annotator.ts";
 
 /** SOP Class UID of Segmentation Storage. */

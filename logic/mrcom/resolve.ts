@@ -26,7 +26,7 @@ import {
   parseInstances,
   reconstructSeries,
 } from "../readers/dicom-series.ts";
-import { getDcmjs } from "./dcmjs.ts";
+import { getDcmjs } from "../dicom/dcmjs.ts";
 import { type DicomSourceRef, dicomSources, type MrcomManifest, type RetrieveHint } from "./format.ts";
 import { instanceSourceFor, type ResolveCtx } from "./resolvers.ts";
 import { checkGeometry, voxelDigest, type VoxelArray } from "./voxels.ts";

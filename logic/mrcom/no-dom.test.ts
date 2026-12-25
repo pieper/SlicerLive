@@ -17,7 +17,7 @@ const MODULES = [
   "./write.ts",
   "./read.ts",
   "./load.ts",
-  "./dcmjs.ts",
+  "../dicom/dcmjs.ts",
   "./voxels.ts",
   "./resolvers.ts",
   "./resolve.ts",

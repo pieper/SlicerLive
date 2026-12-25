@@ -4,7 +4,7 @@ import { assert, assertAlmostEquals, assertEquals, assertRejects } from "jsr:@st
 import { writeDicomSegOnGrid } from "./segmentation-grid.ts";
 import { writeDicomReg } from "./registration.ts";
 import { readDicomReg, readDicomSeg } from "./segmentation-read.ts";
-import { getDcmjs } from "../mrcom/dcmjs.ts";
+import { getDcmjs } from "./dcmjs.ts";
 
 const FOR = "1.2.3.4.5.100";
 async function reference(): Promise<ArrayBuffer> {

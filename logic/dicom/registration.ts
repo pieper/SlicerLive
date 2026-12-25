@@ -23,7 +23,7 @@
 //
 // DOM-free: bytes out, dcmjs injected or loaded the same way logic/dicom/segmentation.ts does.
 
-import { type Dcmjs, getDcmjs } from "../mrcom/dcmjs.ts";
+import { type Dcmjs, getDcmjs } from "./dcmjs.ts";
 import { type Provenance, provenanceAttributes } from "./annotator.ts";
 
 export const SPATIAL_REGISTRATION_SOP_CLASS = "1.2.840.10008.5.1.4.1.1.66.1";

@@ -2,7 +2,7 @@
 // SlicerDataBundle's load clears the scene, which is the behaviour this exists to avoid.
 import { assert, assertEquals } from "../../mrson/assert.ts";
 import dcmjs from "../../render/vendor/dcmjs/dcmjs.es.js";
-import { setDcmjs } from "./dcmjs.ts";
+import { setDcmjs } from "../dicom/dcmjs.ts";
 import type { MrsonNode } from "../../render/mrson.ts";
 import { sha256Name, utf8Encode } from "../bytes.ts";
 import { loadMrcomIntoScene, type SceneWriter } from "./load.ts";

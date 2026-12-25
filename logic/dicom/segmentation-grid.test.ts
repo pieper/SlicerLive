@@ -3,7 +3,7 @@
 // reconstructed from the written bytes rather than trusted.
 import { assert, assertAlmostEquals, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { writeDicomSegOnGrid } from "./segmentation-grid.ts";
-import { getDcmjs } from "../mrcom/dcmjs.ts";
+import { getDcmjs } from "./dcmjs.ts";
 
 const FOR = "1.2.3.4.5.100";
 const STUDY = "1.2.3.4.5";

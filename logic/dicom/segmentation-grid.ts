@@ -23,7 +23,7 @@
 //
 // DOM-free: bytes out, dcmjs injected or loaded, same as its sibling.
 
-import { type Dcmjs, getDcmjs } from "../mrcom/dcmjs.ts";
+import { type Dcmjs, getDcmjs } from "./dcmjs.ts";
 import { type Provenance, provenanceAttributes } from "./annotator.ts";
 import { type CodeTuple, DEFAULT_CATEGORY, DEFAULT_TYPE, SEG_SOP_CLASS, type SegmentSpec } from "./segmentation.ts";
 

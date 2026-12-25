@@ -9,7 +9,7 @@ import type { MrsonNode } from "../../render/mrson.ts";
 import { sha256Name, utf8Decode, utf8Encode } from "../bytes.ts";
 import { memoryDatabaseDirectory, type WritableDirectory } from "../dicomdb/directory.ts";
 import { makeDicomSeries, type SyntheticSeries } from "../readers/synthetic-dicom.ts";
-import { setDcmjs } from "./dcmjs.ts";
+import { setDcmjs } from "../dicom/dcmjs.ts";
 import { peekMrcomManifest, readMrcomBundle } from "./read.ts";
 import { saveSceneToDicom } from "./save-scene.ts";
 

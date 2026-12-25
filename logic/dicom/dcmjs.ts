@@ -1,4 +1,4 @@
-// How logic/mrcom/ gets hold of dcmjs, in every runtime it has to work in.
+// How logic/dicom/ and logic/mrcom/ get hold of dcmjs, in every runtime it has to work in.
 //
 // Three callers, three situations:
 //   - a page that already loaded the UMD build (the dcmjs global) - use it, never load twice

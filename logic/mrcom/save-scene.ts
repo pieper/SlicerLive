@@ -33,7 +33,7 @@ import {
   type WrittenSeg,
   writeDicomSeg,
 } from "../dicom/segmentation.ts";
-import { getDcmjs } from "./dcmjs.ts";
+import { getDcmjs } from "../dicom/dcmjs.ts";
 import type { MrcomModeRequest } from "./format.ts";
 import type { CapturedFrame } from "./sc-pixels.ts";
 import { type WriteBundleOpts, type WrittenBundle, writeMrcomBundle } from "./write.ts";

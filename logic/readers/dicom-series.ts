@@ -120,7 +120,7 @@ const num = (v: unknown, d = 0): number => { const n = Number(Array.isArray(v) ?
  *  Pass `injected` to use a dcmjs the caller already has instead of the browser script-tag loader. */
 export async function parseInstances(buffers: ArrayBuffer[], injected?: Dcmjs): Promise<DicomInstance[]> {
   // `injected` lets a caller that already has dcmjs hand it over - logic/mrcom/ loads its own
-  // vendored build through logic/mrcom/dcmjs.ts and must not depend on a script tag having run.
+  // vendored build through logic/dicom/dcmjs.ts and must not depend on a script tag having run.
   const dcmjs = injected ?? await loadDcmjs();
   const out: DicomInstance[] = [];
   for (const buf of buffers) {

@@ -5,7 +5,7 @@
 // stranger's DICOM tool would.
 import { assert, assertEquals } from "../../mrson/assert.ts";
 import dcmjs from "../../render/vendor/dcmjs/dcmjs.es.js";
-import { setDcmjs } from "./dcmjs.ts";
+import { setDcmjs } from "../dicom/dcmjs.ts";
 import type { MrsonNode } from "../../render/mrson.ts";
 import { inflateBytes, sha256Bytes, sha256Name, utf8Decode, utf8Encode } from "../bytes.ts";
 import { makeDicomSeries } from "../readers/synthetic-dicom.ts";

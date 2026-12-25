@@ -13,7 +13,7 @@
 
 import type { MrsonNode } from "../../render/mrson.ts";
 import { inflateBytes, nameOfDigest, sha256Bytes, utf8Decode, utf8Encode } from "../bytes.ts";
-import { type Dcmjs, getDcmjs } from "./dcmjs.ts";
+import { type Dcmjs, getDcmjs } from "../dicom/dcmjs.ts";
 import {
   MRCOM_CREATOR,
   MRCOM_GROUP,
