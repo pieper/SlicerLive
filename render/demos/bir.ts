@@ -401,13 +401,23 @@ export function mountBir(cfg: BirCfg): BirApi {
     // two volume-corner points on the intersection.
     if (localizerOn) {
       const nAxis: Record<Plane, 0 | 1 | 2> = { sagittal: 0, coronal: 1, axial: 2 };
+      // The line is built in RAS, so each plane contributes its RAS coordinate — NOT offsetMm(),
+      // which is Slicer's SIGNED sliceOffset along the slice normal. That normal is -R for
+      // sagittal (slice-interactor NORMAL), so feeding offsetMm() in here mirrored the yellow
+      // line about R=0: it missed the crosshair by twice the cursor's distance off midline, and
+      // only looked right on a mid-sagittal slice. Axial (+S) and coronal (+A) were unaffected,
+      // which is why just the one line looked out of sync.
+      const rasOf = (q: Plane) => {
+        const a = nAxis[q];
+        return cfg.rasLo[a] + cfg.off01(q) * (cfg.rasHi[a] - cfg.rasLo[a]);
+      };
       for (const q of cfg.planes) {
         if (q === p) continue;
         const free = ([0, 1, 2] as const).find((a) => a !== nAxis[p] && a !== nAxis[q])!;
         const mk = (t: number): Vec3 => {
           const r: Vec3 = [0, 0, 0];
-          r[nAxis[p]] = cfg.offsetMm(p);
-          r[nAxis[q]] = cfg.offsetMm(q);
+          r[nAxis[p]] = rasOf(p);
+          r[nAxis[q]] = rasOf(q);
           r[free] = t;
           return r;
         };

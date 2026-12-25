@@ -37,7 +37,8 @@ Currently everything is in this monorepo. See [docs/REFACTORING.md](docs/REFACTO
 
 ### Try it live
 - **[SEGRoulette](https://pieper.github.io/live/webgpu/segroulette.html)** — Spin random AI segmentations from the NCI Imaging Data Commons
-- **[Gallery](https://pieper.github.io/live/)** — Volume rendering, 4-up MPR, segment editing, nnLive AI, LiveCodec
+- **[Basic Image Review](https://pieper.github.io/live/webgpu/bir.html)** — The IHE Basic Image Review reader on a KiTS kidney-CT case from the NCI Imaging Data Commons
+- **[Gallery](https://pieper.github.io/live/)** — Volume rendering, 4-up MPR, segment editing, Basic Image Review, nnLive AI, LiveCodec
 
 ### For developers
 

@@ -38,6 +38,13 @@ export interface ViewportSpec {
   label?: string;
   /** Slab to open this viewport with. Absent means a single slice. */
   slab?: SlabSpec;
+  /** Pin this viewport to one timepoint, 0 = newest.
+   *
+   *  Only meaningful in a protocol that declares `timepoints`. Several of the reference layouts
+   *  put the two studies SIDE BY SIDE in one row -- "AC new, AC old, fused new, fused old" --
+   *  rather than one study per row, and without this there is no way to say so: the repetition
+   *  model can only stack whole copies of a layout. */
+  timepoint?: number;
 }
 
 export interface HangingProtocol {
@@ -148,7 +155,15 @@ export function resolveLayout(p: HangingProtocol, timepoints = 1): ResolvedLayou
   const viewports: ResolvedViewport[] = [];
   for (let t = 0; t < reps; t++) {
     p.viewports.forEach((v, i) => {
-      viewports.push({ ...v, timepoint: declared > 1 ? 0 : t, row: t * per + Math.floor(i / cols), col: i % cols });
+      viewports.push({
+        ...v,
+        // A declared multi-timepoint protocol places its own viewports; anything that does not
+        // say which study it wants gets the newest, which is the safe default and the one the
+        // single-study protocols already rely on.
+        timepoint: declared > 1 ? Math.min(Math.max(0, v.timepoint ?? 0), declared - 1) : t,
+        row: t * per + Math.floor(i / cols),
+        col: i % cols,
+      });
     });
   }
   return { protocol: p, cols, rows: reps * per, viewports };
@@ -176,6 +191,14 @@ export function validateProtocol(p: unknown): HangingProtocol {
     if (typeof vv !== "object" || vv === null) bad(`${at}: must be an object`);
     const v = vv as Record<string, unknown>;
     if (typeof v.source !== "string" || !v.source) bad(`${at}: source must be a non-empty string`);
+    if (v.timepoint !== undefined) {
+      if (!Number.isInteger(v.timepoint) || (v.timepoint as number) < 0) {
+        bad(`${at}: timepoint must be a non-negative integer`);
+      }
+      if ((v.timepoint as number) >= ((o.timepoints as number) ?? 1)) {
+        bad(`${at}: timepoint ${v.timepoint} needs protocol.timepoints > ${v.timepoint}`);
+      }
+    }
     if (v.overlay !== undefined && (typeof v.overlay !== "string" || !v.overlay)) bad(`${at}: overlay must be a non-empty string`);
     if (v.overlay === v.source) bad(`${at}: overlay must differ from source`);
     if (!VIEW_MODES.includes(v.view as ViewMode)) bad(`${at}: view must be one of ${VIEW_MODES.join(", ")}`);

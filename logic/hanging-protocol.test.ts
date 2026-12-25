@@ -174,3 +174,67 @@ Deno.test("a protocol set round-trips through JSON and rejects duplicate ids", (
   assertThrows(() => parseProtocols([quad, quad]), ProtocolError, "duplicate protocol id: left1");
   assertThrows(() => parseProtocols({} as unknown), ProtocolError, "must be an array");
 });
+
+Deno.test("a declared multi-timepoint protocol places its own viewports side by side", () => {
+  // Heather's "Right #6 Tab (Sagittals, New study, old study, new fused, old fused)": the two
+  // studies sit in ONE row, which the repeat-per-study model cannot express.
+  const p = validateProtocol({
+    id: "sagCompare",
+    label: "Sagittals, new and old",
+    cols: 4,
+    timepoints: 2,
+    viewports: [
+      { source: "ac", view: "sagittal", timepoint: 0 },
+      { source: "ac", view: "sagittal", timepoint: 1 },
+      { source: "ct", overlay: "ac", view: "sagittal", timepoint: 0 },
+      { source: "ct", overlay: "ac", view: "sagittal", timepoint: 1 },
+    ],
+  });
+  const r = resolveLayout(p, 2);
+  assertEquals(r.rows, 1);
+  assertEquals(r.cols, 4);
+  assertEquals(r.viewports.map((v) => v.timepoint), [0, 1, 0, 1]);
+  assertEquals(r.viewports.map((v) => v.col), [0, 1, 2, 3]);
+  assertEquals(r.viewports.every((v) => v.row === 0), true);
+});
+
+Deno.test("a viewport with no timepoint in a comparison protocol gets the newest study", () => {
+  const p = validateProtocol({
+    id: "mixed",
+    label: "mixed",
+    cols: 2,
+    timepoints: 2,
+    viewports: [{ source: "ct", view: "axial" }, { source: "ct", view: "axial", timepoint: 1 }],
+  });
+  assertEquals(resolveLayout(p, 2).viewports.map((v) => v.timepoint), [0, 1]);
+});
+
+Deno.test("a timepoint beyond what the protocol declares is refused", () => {
+  assertThrows(
+    () =>
+      validateProtocol({
+        id: "bad",
+        label: "bad",
+        timepoints: 2,
+        viewports: [{ source: "ct", view: "axial", timepoint: 2 }],
+      }),
+    ProtocolError,
+  );
+  assertThrows(
+    () => validateProtocol({ id: "bad2", label: "bad2", viewports: [{ source: "ct", view: "axial", timepoint: 1 }] }),
+    ProtocolError,
+  );
+});
+
+Deno.test("single-study protocols still repeat per study, newest first", () => {
+  const p = validateProtocol({
+    id: "plain",
+    label: "plain",
+    cols: 2,
+    viewports: [{ source: "ct", view: "axial" }, { source: "ac", view: "axial" }],
+  });
+  const r = resolveLayout(p, 2);
+  assertEquals(r.rows, 2);
+  assertEquals(r.viewports.map((v) => v.timepoint), [0, 0, 1, 1]);
+  assertEquals(r.viewports.map((v) => v.row), [0, 0, 1, 1]);
+});
