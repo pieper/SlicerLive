@@ -1,6 +1,6 @@
 // T1: fit + offset-range math vs the live-Slicer fixture (harness/fixtures/slicer-startup.json = MRHead).
 import { assert, assertAlmostEquals, assertEquals } from "jsr:@std/assert@1";
-import { fitFovToVolume, offsetRangeResolution, reformatSliceToRAS } from "./slice-logic.ts";
+import { containFovToVolume, fitFovToVolume, offsetRangeResolution, reformatSliceToRAS } from "./slice-logic.ts";
 import { fixture } from "../harness/fixtures.ts";
 
 interface Startup { volume: { dims: number[]; ijkToRAS: number[]; rasLo: number[]; rasHi: number[] }; slices: Record<string, { fieldOfView: number[]; dimensions: number[] }> }
@@ -16,6 +16,18 @@ Deno.test("fitFovToVolume matches Slicer's FitSliceToVolumes for MRHead (all 3 o
     assertAlmostEquals(fov[1], sl.fieldOfView[1], 0.5, `${key} fovY`);
     assertAlmostEquals(fov[2], sl.fieldOfView[2], 0.01, `${key} slab`);
   }
+});
+
+Deno.test("containFovToVolume: the whole box is in view, the limiting axis fills it", () => {
+  const lo: [number, number, number] = [0, 0, 0], hi: [number, number, number] = [400, 300, 100];   // a thin slab
+  const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  // coronal sees R x S = 400 x 100 in a 600x400 window: width limits, so fovX is the 400 mm extent
+  const fov = containFovToVolume("coronal", lo, hi, I, 600, 400);
+  assertAlmostEquals(fov[0], 400, 1e-9); assertAlmostEquals(fov[1], 400 * 400 / 600, 1e-9);
+  // Slicer's rule fits the height (100 mm) there and crops the width to 150 mm
+  assertEquals(fitFovToVolume("coronal", lo, hi, I, 600, 400).slice(0, 2), [150, 100]);
+  // where the height limits, the two rules agree
+  assertEquals(containFovToVolume("axial", lo, hi, I, 600, 400).slice(0, 2), fitFovToVolume("axial", lo, hi, I, 600, 400).slice(0, 2));
 });
 
 Deno.test("offsetRangeResolution: bounds along the normal, step = spacing", async () => {

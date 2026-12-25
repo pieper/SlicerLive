@@ -383,6 +383,12 @@ export class MarkupsDisplayableManager implements DisplayableManager {
       return;
     }
     const c = node.center as Vec3, sz = node.size as Vec3, col = (node.color as number[]) ?? [1, 0.85, 0.25, 1];
+    const have = this.roiFields.get(key);
+    if (have) {   // moved or resized: the same field, so a drag is a redraw and not a pipeline rebuild per step
+      have.setBox(c, [sz[0] / 2, sz[1] / 2, sz[2] / 2]);
+      scene.view?.redraw();
+      return;
+    }
     const f = new RoiBoxField(c, [sz[0] / 2, sz[1] / 2, sz[2] / 2], { color: [col[0], col[1], col[2]] });
     this.roiFields.set(key, f);
     scene.view?.setField(key, f);
@@ -654,21 +660,27 @@ function slice2DOpacities(node: MrsonNode, visible: boolean): [number, number] {
   return [fill, outline];
 }
 
-type Segment = { labelValue: number; color: number[]; visible?: boolean };
+type Segment = { labelValue: number; color: number[]; visible?: boolean; opacity?: number };
 
-/** 256-entry RGBA palette from the per-segment colours; a hidden segment (visible === false)
- *  gets alpha 0 so it drops out of both the fill and the 3D field. */
-function segPalette(segments: Segment[]): Float32Array {
+const segAlpha = (s: Segment): number => s.visible === false ? 0 : Math.max(0, Math.min(1, typeof s.opacity === "number" ? s.opacity : 1));
+/** The segmentation's overall 3D opacity (Slicer's display Opacity3D). Absent means 1. */
+const opacity3DOf = (node: MrsonNode): number => Math.max(0, Math.min(1, typeof node.opacity3D === "number" ? node.opacity3D : 1));
+
+/** 256-entry RGBA palette from the per-segment colours. Alpha is the segment's own `opacity`
+ *  (absent = 1) times `scale`; a hidden segment (visible === false) gets alpha 0 so it drops out of
+ *  both the fill and the 3D field. */
+function segPalette(segments: Segment[], scale = 1): Float32Array {
   const p = new Float32Array(256 * 4);
   for (const s of segments ?? []) {
-    const lv = s.labelValue;
-    if (lv > 0 && lv < 256 && s.visible !== false) { p[lv * 4] = s.color[0]; p[lv * 4 + 1] = s.color[1]; p[lv * 4 + 2] = s.color[2]; p[lv * 4 + 3] = 1; }
+    const lv = s.labelValue, a = segAlpha(s) * scale;
+    if (lv > 0 && lv < 256 && a > 0) { p[lv * 4] = s.color[0]; p[lv * 4 + 1] = s.color[1]; p[lv * 4 + 2] = s.color[2]; p[lv * 4 + 3] = a; }
   }
   return p;
 }
-/** Stable key over the colours + per-segment visibility — changes only when a re-bake is needed. */
-function paletteKey(segments: Segment[]): string {
-  return (segments ?? []).map((s) => `${s.labelValue}:${s.color.map((x) => x.toFixed(3)).join(",")}:${s.visible !== false}`).join("|");
+/** Stable key over the colours + per-segment visibility and opacity + the 3D opacity — changes only
+ *  when a re-bake is needed. */
+function paletteKey(segments: Segment[], opacity3D = 1): string {
+  return (segments ?? []).map((s) => `${s.labelValue}:${s.color.map((x) => x.toFixed(3)).join(",")}:${segAlpha(s).toFixed(3)}`).join("|") + "@" + opacity3D.toFixed(3);
 }
 
 export class SegmentationDisplayableManager implements DisplayableManager {
@@ -683,6 +695,7 @@ export class SegmentationDisplayableManager implements DisplayableManager {
   private ijkToRAS?: number[];
   private palKey = "";
   private palette?: Float32Array;    // the palette the resident bakes were made with (region re-bakes reuse it)
+  private palette3D?: Float32Array;  // ... and the 3D field's: the same colours, alpha scaled by opacity3D
   private added = false;             // is the 3D field currently in the view?
   private scene?: LiveScene;
 
@@ -763,7 +776,7 @@ export class SegmentationDisplayableManager implements DisplayableManager {
       // the hand; a large number means the volume bake is the bottleneck on this machine, which is
       // exactly what has to be known before blaming the labels.
       const baked = t.start("seg.3d.bake");
-      this.baker.bakeInto(this.volTex, this.palette, this.sigma);
+      this.baker.bakeInto(this.volTex, this.palette3D ?? this.palette, this.sigma);
       baked({ absorbed: this.absorbed });
       this.absorbed = 0;
       drew = true;
@@ -781,12 +794,19 @@ export class SegmentationDisplayableManager implements DisplayableManager {
     if (node.type !== "segmentation" || !node.zarr) return;
     this.scene = scene;
     const sig = JSON.stringify(node.zarr);
-    if (this.baker && sig === this.zarrSig) { this.apply(node, scene); return; }   // display-only change → keep the bake
+    if (this.baker && sig === this.zarrSig) {   // display-only change → keep the labelmap, re-colorize if the palette moved
+      // A LOCAL write (scene.write patching #/segments or #/opacity3D) arrives here, not as a
+      // SegmentationDisplayModified event, and has to recolour just the same.
+      this.recolorizeIfChanged(node);
+      this.apply(node, scene);
+      return;
+    }
     if (this.baker && sig === this.liveSig) {
       // The brush already showed these voxels box by box (logic/paint-bus.ts). Re-fetching and
       // re-uploading the volume to arrive at the picture already on screen is what made every
       // throttled commit mid-stroke cost a full decompress and a full upload.
       this.zarrSig = sig;
+      this.recolorizeIfChanged(node);
       this.apply(node, scene);
       return;
     }
@@ -800,8 +820,8 @@ export class SegmentationDisplayableManager implements DisplayableManager {
       // already renders — an in-place REPLACE. No removeField/setField, so no dark flash between applies.
       this.zarrSig = sig;
       this.baker.updateLabelmap(lab);
-      this.palKey = paletteKey(segments);
-      this.recolorize(segPalette(segments));
+      this.palKey = paletteKey(segments, opacity3DOf(node));
+      this.recolorize(segments, opacity3DOf(node));
       this.apply(node, scene);
       return;
     }
@@ -813,8 +833,8 @@ export class SegmentationDisplayableManager implements DisplayableManager {
     this.baker = new ColorizeBaker(this.dev, lab, zv.dims);
     this.overlayTex = this.baker.output();
     this.volTex = this.baker.output();
-    this.palKey = paletteKey(segments);
-    this.recolorize(segPalette(segments));
+    this.palKey = paletteKey(segments, opacity3DOf(node));
+    this.recolorize(segments, opacity3DOf(node));
     this.field = new RGBAVolumeField(this.volTex, zv.dims, [1, 1, 1], { ijkToRAS: this.ijkToRAS, shade: [0.3, 0.78, 0.5, 28], clippable: false });
     this.apply(node, scene);
   }
@@ -826,9 +846,13 @@ export class SegmentationDisplayableManager implements DisplayableManager {
   onEvent(ev: Record<string, unknown>, scene: LiveScene) {
     if (ev.event !== "SegmentationDisplayModified" || ev.sourceId !== this.segId || !this.baker) return;
     const d = ev.display as MrsonNode & { segments?: Segment[] };
-    const key = paletteKey(d.segments ?? []);
-    if (key !== this.palKey) { this.palKey = key; this.recolorize(segPalette(d.segments ?? [])); }
+    this.recolorizeIfChanged(d);
     this.apply(d, scene);
+  }
+  private recolorizeIfChanged(disp: MrsonNode) {
+    const segments = (disp.segments as Segment[] | undefined) ?? [], o3 = opacity3DOf(disp);
+    const key = paletteKey(segments, o3);
+    if (key !== this.palKey) { this.palKey = key; this.recolorize(segments, o3); }
   }
 
   /** Push current visibility/opacity to the view. The output textures are stable objects, so an
@@ -839,7 +863,7 @@ export class SegmentationDisplayableManager implements DisplayableManager {
     const [fill, outline] = slice2DOpacities(disp, visible);
     scene.view?.setSegmentationOverlay(visible ? this.overlayTex! : null, fill, outline);
     // 3D only when the producer drew it in 3D too (Slicer: Visibility3D AND a closed surface exists)
-    if (visible && disp.visible3D !== false) {
+    if (visible && disp.visible3D !== false && opacity3DOf(disp) > 0) {
       if (!this.added) { scene.view?.setField("seg:" + this.segId, this.field!); this.added = true; }
       else scene.view?.redraw();   // texture content changed in place — just re-render
     } else if (this.added) {
@@ -849,10 +873,11 @@ export class SegmentationDisplayableManager implements DisplayableManager {
 
   /** Re-colorize the crisp slice overlay (σ=0) + smoothed 3D field (σ) into the resident output
    *  textures from a palette — reuses the baker's uploaded labelmap, pipelines, and scratch. */
-  private recolorize(palette: Float32Array) {
-    this.palette = palette;
+  private recolorize(segments: Segment[], opacity3D = 1) {
+    const palette = this.palette = segPalette(segments);
+    this.palette3D = opacity3D === 1 ? palette : segPalette(segments, opacity3D);
     this.baker!.bakeInto(this.overlayTex!, palette, 0);
-    this.baker!.bakeInto(this.volTex!, palette, this.sigma);
+    this.baker!.bakeInto(this.volTex!, this.palette3D, this.sigma);
     this.pending2D = null;        // a full bake supersedes any box waiting to be re-baked
     this.dirty3D = false;
   }
@@ -873,6 +898,7 @@ export class SegmentationDisplayableManager implements DisplayableManager {
     this.added = false;
     this.palKey = "";
     this.palette = undefined;
+    this.palette3D = undefined;
     this.zarrSig = "";
     this.liveSig = "";
     this.pending2D = null;
@@ -972,6 +998,11 @@ export class VolumeLayersDisplayableManager implements DisplayableManager {
   private blobBaseHref = "";
 
   constructor(private dev: GPUDevice, private onBytes?: (n: number) => void) {}
+  /** Free an image's GPU volume as soon as its node is removed, instead of leaving it to the garbage
+   *  collector. For a page that replaces its data over and over (a case list, SEGRoulette's spin): GC
+   *  does not see GPU memory, so several volumes can pile up before one is collected. Off by default,
+   *  because another view may still hold the texture (a slice dropped in 3D). */
+  releaseOnRemove = false;
 
   async onNodeAdded(node: MrsonNode, scene: LiveScene): Promise<void> {
     this.blobBaseHref = scene.blobBase();
@@ -989,9 +1020,10 @@ export class VolumeLayersDisplayableManager implements DisplayableManager {
     await this.refresh(scene);
   }
   onNodeRemoved(id: string, scene: LiveScene) {
+    const gone = this.images.get(id)?.field;
     this.images.delete(id); this.displays.delete(id); this.tables.delete(id);
     for (const [k, c] of this.composites) if (c.id === id) this.composites.delete(k);
-    void this.refresh(scene);
+    void this.refresh(scene).then(() => { if (gone && this.releaseOnRemove) gone.destroy(); });   // after the cells were handed stacks without it
   }
   onSceneClosed(scene: LiveScene) {
     this.images.clear(); this.displays.clear(); this.tables.clear();
@@ -1106,6 +1138,8 @@ export class VolumeRenderingDisplayableManager implements DisplayableManager {
   private view?: MirrorView;
 
   constructor(private dev: GPUDevice, private onBytes?: (n: number) => void) {}
+  /** As VolumeLayersDisplayableManager.releaseOnRemove: free the GPU volume when its image node goes. */
+  releaseOnRemove = false;
 
   async onNodeAdded(node: MrsonNode, scene: LiveScene): Promise<void> {
     this.blobBaseHref = scene.blobBase();
@@ -1137,12 +1171,14 @@ export class VolumeRenderingDisplayableManager implements DisplayableManager {
   }
   onSceneClosed(scene: LiveScene) { this.reset(scene); }
   private reset(scene: LiveScene) {
+    const gone = this.field;
     this.image = this.tf = this.scalarDisp = undefined;
     this.zv = this.field = undefined;
     this.vrVisible = false;
     this.vrDisplayId = undefined;
     scene.view?.setVolumeField(null);
     scene.view?.showVolume3D(false);
+    if (gone && this.releaseOnRemove) gone.destroy();   // the view was just rebuilt without it
   }
 
   private effSig = "";

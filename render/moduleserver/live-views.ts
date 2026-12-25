@@ -10,7 +10,7 @@
 import type { Gpu } from "../device.ts";
 import { SceneRenderer } from "../scene-renderer.ts";
 import { type Orientation, SliceRenderer } from "../slice-renderer.ts";
-import { fitFovToVolume } from "../../logic/slice-logic.ts";
+import { containFovToVolume, fitFovToVolume } from "../../logic/slice-logic.ts";
 import { broadcastSlice, type LinkSliceState, type SliceLinkFlag } from "../../logic/link.ts";
 import { reformatSliceToRAS } from "../../logic/slice-logic.ts";
 import { placeClick, removeControlPointOp } from "../../logic/markups/placer.ts";
@@ -28,6 +28,8 @@ import { WsTransport } from "../transport.ts";
 import { CameraInteractor } from "../vtk-interactor.ts";
 import { attachSliceControls, type SliceControls } from "../demos/slice-control.ts";
 import { attachDoubleClick } from "../demos/view-grid.ts";
+import { attachWidgetControls } from "../demos/widget-control.ts";
+import { type Box, createRoiWidget, type HandleMeta, type RoiWidget } from "../demos/roi-widget.ts";
 import { mountSliceController, type SliceController } from "../demos/slice-controller.ts";
 import { STROKE_OVERLAP } from "../../logic/stroke-path.ts";
 import "./view-cmds.ts";   // registers setCursor / setSliceFrame / viewContextMenu client handlers
@@ -37,7 +39,36 @@ import {
   type SceneMeshData, type SlicePlane, type SliceLayers, type ThreeDChrome, ModelDisplayableManager, ThreeDViewDisplayableManager, TransformDisplayableManager, type Vec3, ViewStateDisplayableManager, type ViewState, VolumeLayersDisplayableManager, VolumeRenderingDisplayableManager, ModuleRegistryDisplayableManager } from "../livescene.ts";
 
 export interface ViewCellRect { id: string; kind: string; name: string; view: { x: number; y: number; w: number; h: number } }
-export interface LiveViews { live: LiveScene; sync: LiveSync; resize(): void; setCells(cells: ViewCellRect[]): void; camera(): { position: Vec3; focalPoint: Vec3; viewUp: Vec3; viewAngle: number }; fibers(): { bundles: number; strands: number; capsules: number; fraction: number }; budget3d(): { targetMs: number; budgetPx: number; scale: number }; cells(): string[]; fitVolume(rasLo: Vec3, rasHi: Vec3, ijkToRAS: number[]): void }
+export interface LiveViews { live: LiveScene; sync: LiveSync; resize(): void; setCells(cells: ViewCellRect[]): void; camera(): { position: Vec3; focalPoint: Vec3; viewUp: Vec3; viewAngle: number }; fibers(): { bundles: number; strands: number; capsules: number; fraction: number }; budget3d(): { targetMs: number; budgetPx: number; scale: number }; cells(): string[]; fitVolume(rasLo: Vec3, rasHi: Vec3, ijkToRAS: number[]): void;
+  /** Put a cell in an element the APP lays out (instead of a rect from setCells): the cell fills `host`
+   *  and follows its size. `name` is the layout name ("Red"/"Yellow"/"Green"...; the 3D cell is "1"). */
+  hostCell(name: string, kind: "slice" | "3d", host: HTMLElement): HostedCell;
+  /** Slicer's crosshair jump: every slice cell moves to pass through `ras`, and the crosshair node (when
+   *  the scene has one) is set there. */
+  jumpTo(ras: Vec3): void;
+  /** The RAS point under (u, v) in [0,1] of a slice cell, on its current plane; null before it has one. */
+  cellToRas(cell: string, u: number, v: number): Vec3 | null;
+  /** Where a RAS point falls in a slice cell, (u, v) in [0,1], and its distance from the plane. */
+  rasToCell(cell: string, ras: Vec3): { u: number; v: number; distMm: number } | null;
+  /** The 3D cell's canvas, context and camera, for a decoration drawn over the 3D frame (cfg.on3dFrame). */
+  three: { canvas: HTMLCanvasElement; context: GPUCanvasContext; camera: VtkCamera; format: GPUTextureFormat; redraw(): void };
+  /** What the displayable managers have delivered so far: a caller waits on this after writing nodes. */
+  shown(): { volume3d: boolean; backgrounds: string[]; segmentation: boolean };
+}
+export interface HostedCell { el: HTMLElement; canvas: HTMLCanvasElement; overlay: HTMLCanvasElement }
+/** mountLiveViews options. `chrome: false` leaves out the Slicer view-controller bars (the slice bar
+ *  over each slice cell, the look-from bar over the 3D cell) and the cell name labels, for an app that
+ *  brings its own. `onToggleMaximize` is asked when a HOSTED cell is double-clicked, since the app
+ *  owns that layout. `on3dFrame` runs after every 3D frame. */
+export interface LiveViewsConfig { httpBase: string; wsUrl: string; peers?: string[]; onStatus?: (s: string) => void; onFrame?: () => void; onNativePaint?: (segId: string, segment: number, points: Vec3[], mode: "add" | "remove", radiusMm: number, sphere: boolean, normal: Vec3) => void; onNativePaintCommit?: (segId: string) => void; connect?: boolean; chrome?: boolean; onToggleMaximize?: (cell: string) => void; on3dFrame?: () => void;
+  /** Free a volume's GPU memory when its image node is removed (see VolumeLayersDisplayableManager.releaseOnRemove). */
+  releaseOnRemove?: boolean;
+  /** How fitVolume frames a volume in a native slice cell: "slicer" (default) is FitSliceToVolumes, which
+   *  fits the smaller window dimension and can crop; "contain" always shows the whole volume. */
+  sliceFit?: "slicer" | "contain";
+  /** Show drag handles on a visible ROI markup in the 3D view (faces, corners, centre). A drag writes the
+   *  node (cmd setRoi), so the box and any crop that references it follow. */
+  roiHandles?: boolean }
 
 const PEER_STROKE_MS = 60;            // rate limit for strokes sent to a peer app (the native path has none)
 const PAINT_COMMIT_IDLE_MS = 120;     // store the labelmap this long after the hand stops
@@ -53,7 +84,8 @@ interface SliceCell {
   branched?: boolean;   // a local pan/zoom is in progress: keep the local frame until it is written back
 }
 
-export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: string; wsUrl: string; peers?: string[]; onStatus?: (s: string) => void; onFrame?: () => void; onNativePaint?: (segId: string, segment: number, points: Vec3[], mode: "add" | "remove", radiusMm: number, sphere: boolean, normal: Vec3) => void; onNativePaintCommit?: (segId: string) => void; connect?: boolean }): LiveViews {
+export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: LiveViewsConfig): LiveViews {
+  const withChrome = cfg.chrome !== false;
   const preferred = (navigator as unknown as { gpu: GPU }).gpu.getPreferredCanvasFormat();
   const srgb = (preferred + "-srgb") as GPUTextureFormat;
   const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
@@ -145,7 +177,7 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     size: () => ({ w: threeVisible ? three.canvas.width : 0, h: three.canvas.height }),
     setCamera: (s, w, h) => s.setCamera(camera.position, camera.focalPoint, camera.viewUp, camera.viewAngle, w, h),
     gpu, movingScaleCap: 1, targetMs: INTERACTIVE_MS, startPx: 8e6, target: 8,
-    onFrame: () => { drawThreeOverlay(); cfg.onFrame?.(); },
+    onFrame: () => { drawThreeOverlay(); cfg.on3dFrame?.(); cfg.onFrame?.(); },
   });
   let meshes: SceneMeshData[] = [];
   const rebuild3d = () => {
@@ -386,10 +418,14 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     setViewChrome(ch) { chrome3d = ch; if (scene) scene.setBackground?.(ch.backgroundColor[0], ch.backgroundColor[1], ch.backgroundColor[2]); drawThreeOverlay(); a3d.draw(); },
     setMeshes(list) { meshes = list; if (scene) { scene.setMeshes(meshes); a3d.draw(); } else rebuild3d(); },
     setVolumeField(f, wl) {
+      // Only a NEW field needs the 3D pipeline rebuilt. A window/level change re-hands the same field
+      // (VolumeRenderingDisplayableManager.pushVolume), and rebuilding for it made every step of a W/L
+      // drag recompile the 3D scene.
+      const replaced = f !== volumeField;
       volumeField = f; legacyWL = wl;
-      renderSlices(); rebuild3d(); notifyBars();
+      renderSlices(); if (replaced) rebuild3d(); notifyBars();
     },
-    showVolume3D(show) { volumeShown3D = show; rebuild3d(); },
+    showVolume3D(show) { if (show === volumeShown3D) return; volumeShown3D = show; rebuild3d(); },   // the manager re-asserts this on every node it hears; only a flip rebuilds
     setSlicePlane(cell, pl) { const c = sliceCell(cell); c.plane = pl; renderSlice(c); notifyBars(); },
     setLayout(_name) { /* the app's layout engine places cells (setCells) */ },
     setSegmentationOverlay(tex, fillOpacity, outlineOpacity) {
@@ -401,8 +437,10 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
   const markupsDM = new MarkupsDisplayableManager();
   const fiberDM = new FiberDisplayableManager(gpu.device);          // tractography: `mesh` nodes with polylines
   const moduleRegistry = new ModuleRegistryDisplayableManager();   // S11: union of every peer's `module` nodes
+  const vrDM = new VolumeRenderingDisplayableManager(gpu.device), layersDM = new VolumeLayersDisplayableManager(gpu.device);
+  vrDM.releaseOnRemove = layersDM.releaseOnRemove = !!cfg.releaseOnRemove;
   const live = new LiveScene(cfg.httpBase, [
-    new LayoutDisplayableManager(), new CameraDisplayableManager(), new VolumeRenderingDisplayableManager(gpu.device), new VolumeLayersDisplayableManager(gpu.device),
+    new LayoutDisplayableManager(), new CameraDisplayableManager(), vrDM, layersDM,
     new SliceDisplayableManager(), new SegmentationDisplayableManager(gpu.device, 1.5), markupsDM, new RoiCropDisplayableManager(),
     viewStateDM, new TransformDisplayableManager(), new ModelDisplayableManager(), fiberDM, new ThreeDViewDisplayableManager(), moduleRegistry,
   ]);
@@ -450,7 +488,8 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
   const setOrthographic = (on: boolean) => { camera.parallelProjection = on; if (on) camera.parallelScale = volumeCenterRadius().radius; a3d.draw(); pushCamera(); };
 
   // 3D controller bar: look-from buttons (R/A/S/L/P/I) + orthographic toggle (Slicer's 3D view controller)
-  {
+  if (!withChrome) (three.el.querySelector(".lv-cell-label") as HTMLElement).style.display = "none";
+  else {
     const bar = document.createElement("div"); bar.className = "sl-3d-bar";
     for (const k of ["R", "A", "S", "L", "P", "I"]) { const b = document.createElement("button"); b.textContent = k; b.title = `Look from ${k}`; b.addEventListener("click", () => resetCamera3D(k)); bar.appendChild(b); }
     const ortho = document.createElement("button"); ortho.textContent = "⬚"; ortho.title = "Orthographic projection";
@@ -459,10 +498,59 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     three.el.appendChild(bar);
   }
 
+  // ── ROI handles (cfg.roiHandles): the handle glyphs and the drag math are the ROI widget's
+  // (demos/roi-widget.ts); what a drag moves is the NODE, so the wireframe (MarkupsDisplayableManager)
+  // and the crop (RoiCropDisplayableManager) follow it like any other change. Attached before the camera
+  // listeners and in the capture phase: a press that lands on a handle never starts an orbit.
+  if (cfg.roiHandles) {
+    let grip: { id: string; widget: RoiWidget } | null = null;
+    const syncGrip = () => {
+      const n = [...live.nodes.values()].find((x) => x.type === "markup" && x.markupType === "roi" && x.visible !== false && !x.locked && x.center && x.size);
+      if (!n) { if (grip) { grip = null; fields3d.delete("roiHandles"); rebuild3d(); } return; }
+      const c = n.center as Vec3, s = n.size as Vec3, half: Vec3 = [s[0] / 2, s[1] / 2, s[2] / 2];
+      if (grip?.id === n.id) { grip.widget.setBox(c, half); scene?.syncUniforms(); a3d.draw(); return; }
+      const widget = createRoiWidget([c[0] - half[0], c[1] - half[1], c[2] - half[2]], [c[0] + half[0], c[1] + half[1], c[2] + half[2]], { coverage: 0.5 });
+      grip = { id: n.id, widget };
+      fields3d.set("roiHandles", widget.handles); rebuild3d();
+    };
+    live.subscribe((ch) => { if (ch.kind === "reset" || ch.type === "markup" || (ch.kind === "remove" && ch.id === grip?.id)) syncGrip(); });
+    let box0: Box | null = null;
+    attachWidgetControls(three.canvas, camera, {
+      getHandles: () => grip && threeVisible ? grip.widget.handleList().map((h) => ({ id: h.id, world: h.world, data: h.data, cursor: h.cursor })) : [],
+      getSize: () => ({ w: three.canvas.width, h: three.canvas.height }),
+      onDragStart: () => { box0 = grip?.widget.snapshot() ?? null; },
+      onDrag: (h, world) => {
+        if (!grip || !box0) return;
+        const w = grip.widget;
+        w.applyDrag(h.data as HandleMeta, box0, [world[0] - h.world[0], world[1] - h.world[1], world[2] - h.world[2]]);
+        live.write({ op: "cmd", id: grip.id, cmd: "setRoi", args: { center: [...w.center], size: [w.half[0] * 2, w.half[1] * 2, w.half[2] * 2] } });
+      },
+      onHover: (h) => { grip?.widget.setHover(h ? h.id : null); scene?.syncUniforms(); a3d.draw(); },
+      onChange: () => a3d.draw(),
+    });
+  }
+
   const xy3d = (e: PointerEvent) => { const r = three.canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   three.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   three.canvas.addEventListener("pointerdown", (e) => { const { x, y } = xy3d(e); cam3d.start(e.button as 0 | 1 | 2, x, y, three.canvas.clientHeight, { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey }); three.canvas.setPointerCapture(e.pointerId); });
-  three.canvas.addEventListener("pointermove", (e) => { if (cam3d.action === "none") return; const { x, y } = xy3d(e); cam3d.move(x, y, three.canvas.clientWidth, three.canvas.clientHeight); });
+  // Shift+move in 3D (Slicer's crosshair, 3D half): trace to the first mostly-opaque point and jump every
+  // slice there. The readback is async, so one pick is in flight at a time and the latest cursor wins.
+  let picking = false, pickQueued: [number, number] | null = null;
+  const pick3d = async (u: number, v: number): Promise<void> => {
+    if (!scene) return;
+    picking = true;
+    const p = await scene.pick(u, v).catch(() => null);
+    picking = false;
+    if (p) jumpTo(p);
+    if (pickQueued) { const q = pickQueued; pickQueued = null; void pick3d(q[0], q[1]); }
+  };
+  three.canvas.addEventListener("pointermove", (e) => {
+    if (cam3d.action === "none") {
+      if (e.shiftKey && e.buttons === 0 && crosshairId()) { const r = three.canvas.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height; if (picking) pickQueued = [u, v]; else void pick3d(u, v); }
+      return;
+    }
+    const { x, y } = xy3d(e); cam3d.move(x, y, three.canvas.clientWidth, three.canvas.clientHeight);
+  });
   const end3d = (e: PointerEvent) => { if (cam3d.action !== "none") { cam3d.end(); pushCamera(); sync.flush(); try { three.canvas.releasePointerCapture(e.pointerId); } catch { /* */ } } };
   three.canvas.addEventListener("pointerup", end3d); three.canvas.addEventListener("pointercancel", end3d);
   three.canvas.addEventListener("wheel", (e) => { e.preventDefault(); cam3d.wheel(e.deltaY < 0); pushCamera(); }, { passive: false });
@@ -580,6 +668,14 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
   };
   let frameTimer: number | undefined;
   const branch = (c: SliceCell) => { c.branched = true; clearTimeout(frameTimer); frameTimer = setTimeout(() => pushSliceFrame(c), 200) as unknown as number; };
+  /** What an unmodified left-drag does in a slice cell. Slicer has two answers, both from the interaction
+   *  node's `mode` (viewTransform scrolls, adjustWindowLevel windows); the node's optional `leftDrag`
+   *  ("zoom" | "pan") adds the modal tools of a reading app (IHE BIR). Absent, this is Slicer's behaviour. */
+  const leftDrag = (c: SliceCell): "scroll" | "wl" | "zoom" | "pan" => {
+    const m = stateNode("interaction"), d = m?.leftDrag;
+    if (d === "zoom" || d === "pan") return d;
+    return (m ? m.mode === "adjustWindowLevel" : !!bgDisplayId(c)) ? "wl" : "scroll";
+  };
   function attachInteraction(c: SliceCell) {
     c.controls = attachSliceControls(c.canvas, {
       orient: c.orientKey, getSlice: () => c.slice,
@@ -593,6 +689,7 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
         setSliceOffset(c.name, cur + stepMm * (fwd ? -1 : 1));
       },
       redraw: () => renderSlice(c),
+      leftMode: () => leftDrag(c),
       // Slicer's AdjustWindowLevel mouse mode: gated by the interaction node streamed from the app
       wl: {
         enabled: () => { const m = stateNode("interaction"); return m ? (m.mode === "adjustWindowLevel") : !!bgDisplayId(c); },   // Slicer default 2D mouse mode
@@ -653,7 +750,7 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     attachDoubleClick(c.canvas, () => toggleMaximize(c.name));
     const lbl = c.el.querySelector(".lv-cell-label") as HTMLElement | null; if (lbl) lbl.style.display = "none";
     // slice controller bar (orientation + offset slider + fit) over this cell, node/peer-agnostic via the adapter
-    (c as SliceCell & { controller?: SliceController }).controller = mountSliceController(c.el, c.name, {
+    if (withChrome) (c as SliceCell & { controller?: SliceController }).controller = mountSliceController(c.el, c.name, {
       orientation: () => c.orientKey, offset: () => getSliceOffset(c.name), range: () => sliceOffsetRange(c.name),
       setOffset: (mm) => setSliceOffset(c.name, mm), fit: () => fitCell(c.name),
       setOrientation: (o: "axial" | "coronal" | "sagittal") => reformatCell(c.name, o),
@@ -663,7 +760,7 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     });
     // pan (middle / shift+left drag) and right-drag zoom have no hooks: branch on the press that starts
     // them (capture phase, before the control handles it) and write the frame back on release
-    c.canvas.addEventListener("pointerdown", (e) => { if (e.button === 1 || e.button === 2 || (e.button === 0 && e.shiftKey)) c.branched = true; }, true);
+    c.canvas.addEventListener("pointerdown", (e) => { if (e.button === 1 || e.button === 2 || (e.button === 0 && (e.shiftKey || leftDrag(c) === "zoom" || leftDrag(c) === "pan"))) c.branched = true; }, true);
     c.canvas.addEventListener("pointerup", () => { if (c.branched && !sliceDrag) pushSliceFrame(c); });
     c.canvas.addEventListener("pointerleave", () => { const id = crosshairId(); if (id) live.write({ op: "cmd", id, cmd: "setCursor", args: { ras: null, view: c.name } }); });
     c.canvas.addEventListener("contextmenu", (e) => {
@@ -689,19 +786,38 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
       ? lastRects.filter((r) => r.name === maximizedCell).map((r) => ({ ...r, view: { x: origin.left, y: origin.top, w: origin.width, h: origin.height } }))
       : lastRects;
     const shownSlices = new Set<string>();
-    threeVisible = false;
+    threeVisible = hosted.has("1");
     for (const r of rects) {
+      if (hosted.has(r.name)) continue;   // the app placed this one in its own element
       const css = `position:absolute;overflow:hidden;background:#0a0b10;left:${r.view.x - origin.left}px;top:${r.view.y - origin.top}px;width:${r.view.w}px;height:${r.view.h}px;display:block`;
       if (r.kind === "slice") { const c = sliceCell(r.name); c.el.style.cssText = css; shownSlices.add(r.name); }
       else if (r.kind === "3d") { if (r.name === "1") { three.el.style.cssText = css; threeVisible = true; } else console.warn("live-views: second 3D view not yet supported:", r.name); }
     }
-    for (const [name, c] of cells) if (!shownSlices.has(name)) c.el.style.display = "none";
+    for (const [name, c] of cells) if (!shownSlices.has(name) && !hosted.has(name)) c.el.style.display = "none";
     if (!threeVisible) three.el.style.display = "none";
     resizeAll(); sched.render(); if (threeVisible) a3d.draw();
   };
   const setCells = (rects: ViewCellRect[]) => { lastRects = rects; if (maximizedCell && !rects.some((r) => r.name === maximizedCell)) maximizedCell = null; applyCells(); };
   /** Double-click a cell to maximize/restore (reuses the MPR demos' behaviour, systematized here). */
-  const toggleMaximize = (name: string) => { maximizedCell = maximizedCell === name ? null : name; applyCells(); };
+  const toggleMaximize = (name: string) => {
+    if (hosted.has(name)) { cfg.onToggleMaximize?.(name); return; }   // the app owns a hosted cell's layout
+    maximizedCell = maximizedCell === name ? null : name; applyCells();
+  };
+  // ── hosted cells: the app's own elements are the layout (the sl API: "layout is your HTML and CSS") ──
+  const hosted = new Set<string>();
+  const HOSTED_CSS = "position:absolute;inset:0;overflow:hidden;background:#000;display:block";
+  const hostCell = (name: string, kind: "slice" | "3d", host: HTMLElement): HostedCell => {
+    const key = kind === "3d" ? "1" : name;
+    const cell = kind === "3d" ? three : sliceCell(name);
+    hosted.add(key);
+    host.appendChild(cell.el);
+    cell.el.style.cssText = HOSTED_CSS;
+    if (kind === "3d") threeVisible = true;
+    const fit = () => { sizeCanvas(cell.canvas); if (kind === "3d") a3d.draw(); else sched.markSlice(name); };
+    new ResizeObserver(fit).observe(host);
+    fit();
+    return { el: cell.el, canvas: cell.canvas, overlay: kind === "3d" ? threeOverlay : (cell as SliceCell).overlay };
+  };
   attachDoubleClick(three.canvas, () => toggleMaximize("1"));
   // Native sliceView nodes (standalone, no Slicer peer): the SliceDisplayableManager consumes `view`/slice
   // nodes (sliceToRAS + fieldOfView) and pushes a plane to each cell, so a locally loaded volume renders and
@@ -717,7 +833,7 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     for (const [cell, def] of Object.entries(NATIVE_SLICE)) {
       const c = cells.get(cell); if (!c || c.el.style.display === "none") continue;
       const w = c.canvas.width || 1, h = c.canvas.height || 1;
-      const [fovX, fovY, slab] = fitFovToVolume(c.orientKey, rasLo, rasHi, ijkToRAS, w, h);
+      const [fovX, fovY, slab] = (cfg.sliceFit === "contain" ? containFovToVolume : fitFovToVolume)(c.orientKey, rasLo, rasHi, ijkToRAS, w, h);
       const id = nativeSliceId(cell);
       live.write({ op: "put", id, node: { type: "view", kind: "slice", id, name: cell, layoutName: cell, orientation: def.orientation, sliceToRAS: def.mat(center), fieldOfView: [fovX, fovY, slab], offset: center[def.axis], source: { local: true } } });
     }
@@ -884,6 +1000,13 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
       renderSlice(c);
     }
   };
+  /** Crosshair jump from anywhere (a 3D pick, an app's "go to this finding"): the crosshair node, when the
+   *  scene has one, and every slice plane. */
+  function jumpTo(ras: Vec3): void {
+    const id = crosshairId();
+    if (id) live.write({ op: "patch", id, path: "#/crosshairRAS", value: [...ras] });
+    jumpLocal(ras);
+  }
   // ── native markups placement (W4): the interaction node + placer state machine drive put/patch ops ──
   let markupSeq = 0;
   const nextMarkupId = () => `local-markup-${++markupSeq}`;
@@ -1013,5 +1136,15 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     },
     orientationOf: (cell: string) => cells.get(cell)?.orientKey ?? null,
     fitCell,
+    hostCell, jumpTo,
+    cellToRas: (cell: string, u: number, v: number) => { const c = cells.get(cell); return c?.plane && bgField(c) ? cellRas(c, u, v) : null; },
+    rasToCell: (cell: string, ras: Vec3) => {
+      const c = cells.get(cell); if (!c?.plane || !bgField(c)) return null;
+      applyPlane(c);
+      const r = c.slice.rasToView(c.orientKey, planeOffset01(c), ras, (c.canvas.clientWidth || 1) / (c.canvas.clientHeight || 1));
+      return { u: r.u, v: r.v, distMm: r.distMm };
+    },
+    three: { canvas: three.canvas, context: three.ctx, camera, format: srgb, redraw: () => a3d.draw() },
+    shown: () => ({ volume3d: !!(scene && volumeField && volumeShown3D), backgrounds: [...cells].filter(([, c]) => !!c.layers?.background).map(([k]) => k), segmentation: !!segOverlay }),
   };
 }
