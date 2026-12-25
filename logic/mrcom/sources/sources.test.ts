@@ -1,4 +1,4 @@
-// T1: the four shipped instance sources. No network: every fetch is a stub.
+// T1: the five shipped instance sources. No network: every fetch is a stub.
 import { assert, assertEquals } from "../../../mrson/assert.ts";
 import type { DicomSourceRef } from "../format.ts";
 import { clearInstanceSources, instanceSourceFor, type ResolveCtx } from "../resolvers.ts";
@@ -6,6 +6,7 @@ import { localStudySource, registerLocalStudy } from "./local-study.ts";
 import { firstDicomPart, wadoRsSource } from "./wado-rs.ts";
 import { parseListKeys, s3Source } from "./s3.ts";
 import { mcpSource } from "./mcp.ts";
+import { idcSource, locateSeries } from "./idc.ts";
 
 const source = (instances: string[], extra: Record<string, unknown> = {}): DicomSourceRef => ({
   kind: "dicom-series",
@@ -184,6 +185,62 @@ Deno.test("s3: a hint without a bucket declines rather than failing the bundle",
     s3Source().canResolve(source(["a"]), { scheme: "s3", bucket: "b", prefix: "p/" }, ctxWith(null)),
     true,
   );
+});
+
+// --- idc ---------------------------------------------------------------------------------------
+
+const idcFetch = (rows: unknown[], seen: string[] = []) => (url: string, init?: RequestInit) => {
+  seen.push(url + (init?.body ? " " + String(init.body) : ""));
+  if (url.endsWith("/sql")) return Promise.resolve(new Response(JSON.stringify({ rows }), { status: 200 }));
+  if (url.includes("list-type=2")) {
+    return Promise.resolve(
+      new Response(
+        `<ListBucketResult><Contents><Key>uuid-9/1.2.3.2.dcm</Key></Contents>
+         <Contents><Key>uuid-9/1.2.3.1.dcm</Key></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`,
+        { status: 200 },
+      ),
+    );
+  }
+  return Promise.resolve(new Response(bytesOf(url.slice(url.lastIndexOf("/") + 1)) as unknown as BodyInit, { status: 200 }));
+};
+
+Deno.test("idc: the series UID is asked of the API, and the bytes come from the bucket it names", async () => {
+  const seen: string[] = [];
+  const got = await idcSource({ apiBase: "https://idc.test/v3" }).fetchInstances(
+    source(["1.2.3.1", "1.2.3.2"]),
+    { scheme: "idc", seriesInstanceUID: "1.2.3" },
+    ctxWith(idcFetch([{ aws_bucket: "idc-moved-data", crdc_series_uuid: "uuid-9" }], seen)),
+  );
+  assertEquals(got.map(textOf), ["1.2.3.1.dcm", "1.2.3.2.dcm"]);
+  // the UID travels as a bound parameter, never as statement text
+  assert(seen[0].startsWith("https://idc.test/v3/sql "), seen[0]);
+  assertEquals(JSON.parse(seen[0].slice(seen[0].indexOf(" ") + 1)).params, ["1.2.3"]);
+  assert(!JSON.parse(seen[0].slice(seen[0].indexOf(" ") + 1)).sql.includes("1.2.3"));
+  // and the bucket is the one the API answered with, not one the bundle remembered
+  assert(seen[1].startsWith("https://idc-moved-data.s3.us-east-1.amazonaws.com/?list-type=2&prefix=uuid-9%2F"), seen[1]);
+});
+
+Deno.test("idc: the hint may omit the series; the source's own UID is used", async () => {
+  const where = await locateSeries("1.2.3", ctxWith(idcFetch([{ aws_bucket: "b", crdc_series_uuid: "u" }])), "https://idc.test/v3");
+  assertEquals(where, { scheme: "s3", bucket: "b", prefix: "u/" });
+  assertEquals(idcSource().canResolve(source(["a"]), { scheme: "idc" }, ctxWith(null)), true);
+  assertEquals(idcSource().canResolve(source(["a"], { seriesInstanceUID: undefined }), { scheme: "idc" }, ctxWith(null)), false);
+  assertEquals(idcSource().canResolve(source(["a"]), { scheme: "idc", seriesInstanceUID: "1.2'; DROP" }, ctxWith(null)), false);
+});
+
+Deno.test("idc: a series IDC does not have, or an API that is down, is a miss and not a throw", async () => {
+  const unknown = await idcSource({ apiBase: "https://idc.test/v3" }).fetchInstances(
+    source(["1.2.3.1", "1.2.3.2"]), { scheme: "idc" }, ctxWith(idcFetch([])),
+  );
+  assertEquals(unknown, [null, null]);
+  const down = await idcSource().fetchInstances(
+    source(["1.2.3.1"]), { scheme: "idc" }, ctxWith(() => Promise.reject(new Error("no egress"))),
+  );
+  assertEquals(down, [null]);
+  const refused = await idcSource().fetchInstances(
+    source(["1.2.3.1"]), { scheme: "idc" }, ctxWith(() => Promise.resolve(new Response("nope", { status: 503 }))),
+  );
+  assertEquals(refused, [null]);
 });
 
 // --- mcp ---------------------------------------------------------------------------------------

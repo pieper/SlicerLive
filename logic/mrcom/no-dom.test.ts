@@ -25,6 +25,7 @@ const MODULES = [
   "./sources/wado-rs.ts",
   "./sources/s3.ts",
   "./sources/mcp.ts",
+  "./sources/idc.ts",
   "../bytes.ts",
   "../bulk.ts",
 ];
