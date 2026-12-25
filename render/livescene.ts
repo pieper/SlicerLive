@@ -19,6 +19,7 @@ import { IDENTITY4, rowMul, worldForNode } from "../logic/transforms.ts";
 import { lutFromTransferFunctions } from "./scene-volume.ts";
 import type { MrsonNode } from "./mrson.ts";
 import { applyOp, type ApplyResult, type Op } from "./liveops.ts";
+import { effectiveVisible } from "../logic/hierarchy.ts";
 
 export type Vec3 = [number, number, number];
 
@@ -134,7 +135,10 @@ export class LiveScene {
     public managers: DisplayableManager[],
   ) {}
 
-  blobBase(): string { return new URL("blobs/", this.httpBase).href; }
+  /** Where this scene's blobs live when it was loaded from a static mrson document (its `blobBase`,
+   *  resolved against the document URL) rather than served by a peer. */
+  blobBaseHref?: string;
+  blobBase(): string { return this.blobBaseHref ?? new URL("blobs/", this.httpBase).href; }
   find(type: string): MrsonNode | undefined {
     for (const n of this.nodes.values()) if (n.type === type) return n;
     return undefined;
@@ -305,7 +309,7 @@ export class LiveScene {
       const node = this.nodes.get(id);
       const disp = ev.display as Record<string, unknown> | undefined;
       if (node && disp) {
-        for (const k of ["visible", "opacity", "fill2D", "outline2D", "segments"]) {
+        for (const k of ["visible", "visible3D", "opacity", "fill2D", "outline2D", "segments"]) {
           if (k in disp) (node as unknown as Record<string, unknown>)[k] = disp[k];
         }
       }
@@ -834,7 +838,8 @@ export class SegmentationDisplayableManager implements DisplayableManager {
     const visible = disp.visible !== false;
     const [fill, outline] = slice2DOpacities(disp, visible);
     scene.view?.setSegmentationOverlay(visible ? this.overlayTex! : null, fill, outline);
-    if (visible) {
+    // 3D only when the producer drew it in 3D too (Slicer: Visibility3D AND a closed surface exists)
+    if (visible && disp.visible3D !== false) {
       if (!this.added) { scene.view?.setField("seg:" + this.segId, this.field!); this.added = true; }
       else scene.view?.redraw();   // texture content changed in place — just re-render
     } else if (this.added) {
@@ -884,25 +889,40 @@ function max3(a: Vec3, b: Vec3): Vec3 { return [Math.max(a[0], b[0]), Math.max(a
  *  (once per geometry hash) and hands the visible meshes with their display colour/opacity to the
  *  view. Display-only changes (colour, opacity, visibility) never re-fetch geometry. */
 export class ModelDisplayableManager implements DisplayableManager {
-  interestedTypes = ["mesh", "modelDisplay"];
+  interestedTypes = ["mesh", "modelDisplay", "folder"];   // a folder's visibility hides its branch
   private meshes = new Map<string, MrsonNode>();
   private displays = new Map<string, MrsonNode>();
   private geom = new Map<string, { key: string; positions: Float32Array; indices: Uint32Array }>();
   private loading = new Set<string>();
   private blobBaseHref = "";
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
-  async onNodeAdded(node: MrsonNode, scene: LiveScene): Promise<void> {
+  onNodeAdded(node: MrsonNode, scene: LiveScene): void {
     this.blobBaseHref = scene.blobBase();
     if (node.type === "mesh") this.meshes.set(node.id, node);
     else if (node.type === "modelDisplay") this.displays.set(node.id, node);
-    await this.refresh(scene);
+    this.schedule(scene);
   }
-  onNodeRemoved(id: string, scene: LiveScene) { this.meshes.delete(id); this.displays.delete(id); this.geom.delete(id); void this.refresh(scene); }
+  onNodeRemoved(id: string, scene: LiveScene) { this.meshes.delete(id); this.displays.delete(id); this.geom.delete(id); this.schedule(scene); }
   onSceneClosed(scene: LiveScene) { this.meshes.clear(); this.displays.clear(); this.geom.clear(); scene.view?.setMeshes?.([]); }
 
+  /** setMeshes re-uploads EVERY mesh's buffers, so a burst of nodes (an atlas with hundreds of
+   *  structures) is coalesced into one hand-over per ~frame instead of one per node. */
+  private schedule(scene: LiveScene): void {
+    if (this.timer !== undefined) return;
+    this.timer = setTimeout(() => { this.timer = undefined; void this.refresh(scene); }, 30);
+  }
+
+  /** The display node that decides how this mesh looks: the first VISIBLE one, else the first. */
   private displayFor(mesh: MrsonNode): MrsonNode | undefined {
-    for (const id of ((mesh.refs as Record<string, string[]> | undefined)?.display) ?? []) { const d = this.displays.get(id); if (d) return d; }
-    return undefined;
+    let first: MrsonNode | undefined;
+    for (const id of ((mesh.refs as Record<string, string[]> | undefined)?.display) ?? []) {
+      const d = this.displays.get(id);
+      if (!d) continue;
+      first ??= d;
+      if (d.visible !== false) return d;
+    }
+    return first;
   }
   private async ensureGeom(mesh: MrsonNode, scene: LiveScene): Promise<void> {
     const key = `${mesh.points}|${mesh.triangles}`;
@@ -917,7 +937,7 @@ export class ModelDisplayableManager implements DisplayableManager {
       ]);
       this.geom.set(mesh.id, { key, positions: new Float32Array(p), indices: new Uint32Array(t) });
     } finally { this.loading.delete(mesh.id); }
-    await this.refresh(scene);
+    this.schedule(scene);
   }
   // deno-lint-ignore require-await
   private async refresh(scene: LiveScene): Promise<void> {
@@ -925,8 +945,9 @@ export class ModelDisplayableManager implements DisplayableManager {
     if (!view?.setMeshes) return;
     const out: SceneMeshData[] = [];
     for (const m of this.meshes.values()) {
+      if (!m.points || !m.triangles) continue;            // a polyline-only mesh (fibres) is the FiberDisplayableManager's
       const d = this.displayFor(m);
-      if (d && d.visible === false) continue;
+      if (!effectiveVisible(m, scene.nodes, d ? d.visible !== false : true)) continue;
       const g = this.geom.get(m.id);
       if (!g || g.key !== `${m.points}|${m.triangles}`) { void this.ensureGeom(m, scene); continue; }
       const col = (d?.color as number[]) ?? [0.8, 0.8, 0.8, 1];

@@ -188,3 +188,35 @@ Deno.test("MRCOM manifest: required fields, enums and digest shape", () => {
   // a prefixed digest would overflow LO/64 in the DICOM element; the manifest keeps bare hex too
   assert(errs(validateMrcomManifest({ ...MANIFEST, scene: { ...MANIFEST.scene, digest: "sha256-" + "d".repeat(64) } })).includes("pattern"));
 });
+
+// --- polylines on a mesh, and folders (the FOCUS atlas additions) ---------------------------------
+
+Deno.test("mesh: polylines are lines + lineOffsets + lineCount beside (or instead of) triangles", () => {
+  const streamlines = { id: "f", type: "mesh", points: HASH, lines: HASH, lineOffsets: HASH, lineCount: 120 };
+  assertEquals(errs(validateNode(streamlines)), []);
+  const both = { id: "b", type: "mesh", points: HASH, triangles: HASH, lines: HASH, lineOffsets: HASH, lineCount: 1 };
+  assertEquals(errs(validateNode(both)), []);
+  // known fields keep their shape: a bare 32-hex name is not a content-addressed blob, and lineCount is an int
+  assert(errs(validateNode({ id: "f", type: "mesh", points: HASH, lines: "a".repeat(32), lineOffsets: HASH, lineCount: 3 })).length > 0, "lines must be sha256-<hex>");
+  assert(errs(validateNode({ id: "f", type: "mesh", points: HASH, lines: HASH, lineOffsets: HASH, lineCount: 2.5 })).length > 0, "lineCount must be an int");
+});
+
+Deno.test("modelDisplay: representation is a neutral string; line width and tube radius are numbers", () => {
+  assertEquals(errs(validateNode({ id: "d", type: "modelDisplay", representation: "surface", lineWidth: 1, tubeRadius: 0.5, visible: true })), []);
+  assert(errs(validateNode({ id: "d", type: "modelDisplay", representation: 2 })).length > 0, "the MRML integer is not accepted (divergence 9)");
+  assert(errs(validateNode({ id: "d", type: "modelDisplay", tubeRadius: "0.5" })).length > 0, "tubeRadius must be a number");
+});
+
+Deno.test("folder: a grouping node; members point at it with refs.folder, never the reverse", () => {
+  const scene = {
+    mrson: 0,
+    nodes: {
+      top: { id: "top", type: "folder", name: "FOCUS", visible: true, expanded: false },
+      sub: { id: "sub", type: "folder", name: "GPi", visible: true, refs: { folder: ["top"] } },
+      m: { id: "m", type: "mesh", name: "GPi rh", points: HASH, triangles: HASH, refs: { folder: ["sub"] } },
+    },
+  };
+  assertEquals(errs(validateScene(scene)), []);
+  assert(errs(validateNode({ id: "x", type: "folder", visible: "yes" })).length > 0, "folder.visible must be a bool");
+  assert(errs(validateNode({ id: "x", type: "mesh", refs: { folder: "top" } })).length > 0, "a ref is always an array (refsArrays)");
+});

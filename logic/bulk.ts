@@ -16,7 +16,7 @@ import type { MrsonDicomRef, MrsonNode } from "../render/mrson.ts";
  *  mrson/schema/bulk.schema.json — if the two disagree, an export silently drops bulk.
  *  (`normals` was missing here while the schema listed it: a mesh's normals were reachable in the
  *  scene and absent from every export. mrson/conformance.test.ts now pins this both ways.) */
-const BULK_FIELDS = ["points", "triangles", "polys", "normals", "labelmap"] as const;
+const BULK_FIELDS = ["points", "triangles", "polys", "normals", "lines", "lineOffsets", "labelmap"] as const;
 
 const addIfHash = (refs: Set<string>, v: unknown): void => {
   if (typeof v === "string" && v.startsWith("sha256-")) refs.add(v);

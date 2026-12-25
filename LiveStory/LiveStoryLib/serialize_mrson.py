@@ -125,7 +125,22 @@ def _display_node(dn):
     elif cls == "vtkMRMLModelDisplayNode":
         node.update({"type": "modelDisplay", "color": _rgba(dn.GetColor()), "opacity": dn.GetOpacity(),
                      "representation": {0: "points", 1: "wireframe", 2: "surface"}.get(dn.GetRepresentation(), "surface"),
-                     "edgeVisibility": bool(dn.GetEdgeVisibility())})
+                     "edgeVisibility": bool(dn.GetEdgeVisibility()), "lineWidth": float(dn.GetLineWidth())})
+    elif cls.startswith("vtkMRMLFiberBundle"):
+        # SlicerDMRI: one bundle, three display nodes (line / tube / glyph). Each is an ordinary
+        # modelDisplay; the tube radius is kept on every one of them so a consumer that always draws
+        # tubes (SlicerLive) has it even when only the line display is visible.
+        node.update({"type": "modelDisplay", "color": _rgba(dn.GetColor()), "opacity": dn.GetOpacity(),
+                     "representation": "surface" if "Tube" in cls else "wireframe"})
+        if hasattr(dn, "GetLineWidth"):
+            node["lineWidth"] = float(dn.GetLineWidth())
+        if hasattr(dn, "GetTubeRadius"):
+            node["tubeRadius"] = float(dn.GetTubeRadius())
+        else:
+            owner = dn.GetDisplayableNode()
+            tube = owner.GetTubeDisplayNode() if owner is not None and hasattr(owner, "GetTubeDisplayNode") else None
+            if tube is not None:
+                node["tubeRadius"] = float(tube.GetTubeRadius())
     elif "MarkupsDisplayNode" in cls:
         node.update({"type": "markupDisplay", "color": _rgba(dn.GetColor()),
                      "selectedColor": _rgba(dn.GetSelectedColor())})
@@ -187,12 +202,43 @@ def _mesh_blob(data_bytes, blobdir):
 
 _MESH_CACHE = {}   # node id -> (polydata MTime, transform MTime, geometry dict)
 
+# Streamline resampling for the wire, in mm; None keeps every point. See serialize_mrson(line_spacing_mm=).
+_LINE_SPACING_MM = None
+
+
+def _resample_lines(points, offsets, conn, spacing):
+    """Thin each polyline so consecutive kept points are at least `spacing` mm apart (endpoints always
+    kept). Returns (kept points, new offsets, new connectivity): nothing is interpolated, so a kept
+    point is a real point of the original streamline, and points no polyline uses any more are dropped
+    (the FOCUS bundles are sampled at 0.23 mm, so 1 mm keeps about a quarter of them)."""
+    import numpy as np
+    new_off = [0]; new_conn = []
+    for a, b in zip(offsets[:-1], offsets[1:]):
+        idx = conn[a:b]
+        if len(idx) < 2:
+            continue
+        p = points[idx]
+        d = np.linalg.norm(np.diff(p, axis=0), axis=1)
+        keep = [0]; acc = 0.0
+        for i in range(1, len(idx) - 1):
+            acc += d[i - 1]
+            if acc >= spacing:
+                keep.append(i); acc = 0.0
+        keep.append(len(idx) - 1)
+        new_conn.append(idx[keep]); new_off.append(new_off[-1] + len(keep))
+    conn_out = np.concatenate(new_conn) if new_conn else np.zeros(0, dtype=conn.dtype)
+    used, conn_out = np.unique(conn_out, return_inverse=True)      # compact: renumber into the kept points
+    return points[used], np.asarray(new_off, dtype=offsets.dtype), conn_out.astype(conn.dtype).ravel()
+
 
 def _mesh_node(m, node_id, blobdir):
-    """A model node: triangulated geometry in WORLD (RAS) coordinates as two content-addressed blobs
-    (float32 xyz points, uint32 triangle indices) plus counts and bounds. Cached by polydata / transform
-    MTime so display-only changes never re-write geometry."""
+    """A model node: geometry in WORLD (RAS) coordinates as content-addressed blobs — float32 xyz
+    `points`, uint32 `triangles` when the polydata has faces, and uint32 `lines` + `lineOffsets` (the
+    VTK offsets/connectivity cell-array layout) when it has polylines (fibre bundles, curves) — plus
+    counts and bounds. Cached by polydata / transform MTime so display-only changes never re-write
+    geometry."""
     import vtk
+    import numpy as np
     from vtk.util import numpy_support as ns
     node = {"type": "mesh", "id": node_id, "name": m.GetName(), "frame": "RAS",
             "refs": _transform_ref(m), "source": {"mrmlClass": m.GetClassName()}}
@@ -200,25 +246,37 @@ def _mesh_node(m, node_id, blobdir):
     if pd is None or pd.GetNumberOfPoints() == 0:
         return node
     tn = m.GetParentTransformNode()
-    key = (pd.GetMTime(), tn.GetMTime() if tn is not None else 0, blobdir)
+    key = (pd.GetMTime(), tn.GetMTime() if tn is not None else 0, blobdir, _LINE_SPACING_MM)
     hit = _MESH_CACHE.get(node_id)
     if hit is not None and hit[0] == key:
         node.update(hit[1]); return node
-    tri = vtk.vtkTriangleFilter(); tri.SetInputData(pd); tri.PassLinesOff(); tri.PassVertsOff(); tri.Update()
-    out = tri.GetOutput()
+    out = pd
     if tn is not None:                                   # bake to world like everything else on the wire
         tf = vtk.vtkTransformPolyDataFilter(); t = vtk.vtkGeneralTransform(); tn.GetTransformToWorld(t)
-        tf.SetTransform(t); tf.SetInputData(out); tf.Update(); out = tf.GetOutput()
+        tf.SetTransform(t); tf.SetInputData(pd); tf.Update(); out = tf.GetOutput()
     pts = ns.vtk_to_numpy(out.GetPoints().GetData()).astype("<f4")
-    polys = out.GetPolys()
-    ntri = polys.GetNumberOfCells()
-    conn = ns.vtk_to_numpy(polys.GetConnectivityArray()).astype("<u4") if hasattr(polys, "GetConnectivityArray") else None
-    if conn is None or len(conn) != ntri * 3:            # legacy layout [3,a,b,c,3,...]
-        raw = ns.vtk_to_numpy(polys.GetData()).reshape(-1, 4)
-        conn = raw[:, 1:4].astype("<u4").ravel()
-    geom = {"points": _mesh_blob(pts.tobytes(), blobdir), "triangles": _mesh_blob(conn.tobytes(), blobdir),
-            "pointCount": int(len(pts)), "triangleCount": int(len(conn) // 3),
+    geom = {"points": _mesh_blob(pts.tobytes(), blobdir), "pointCount": int(len(pts)),
             "bounds": [float(v) for v in out.GetBounds()]}
+    if out.GetNumberOfPolys() > 0:                       # faces -> triangles (strips/quads triangulated)
+        tri = vtk.vtkTriangleFilter(); tri.SetInputData(out); tri.PassLinesOff(); tri.PassVertsOff(); tri.Update()
+        polys = tri.GetOutput().GetPolys()
+        ntri = polys.GetNumberOfCells()
+        conn = ns.vtk_to_numpy(polys.GetConnectivityArray()).astype("<u4") if hasattr(polys, "GetConnectivityArray") else None
+        if conn is None or len(conn) != ntri * 3:        # legacy layout [3,a,b,c,3,...]
+            raw = ns.vtk_to_numpy(polys.GetData()).reshape(-1, 4)
+            conn = raw[:, 1:4].astype("<u4").ravel()
+        geom.update({"triangles": _mesh_blob(conn.tobytes(), blobdir), "triangleCount": int(len(conn) // 3)})
+    if out.GetNumberOfLines() > 0:                       # polylines, taken from the untriangulated data
+        lines = out.GetLines()
+        offsets = ns.vtk_to_numpy(lines.GetOffsetsArray()).astype("<u4")
+        lconn = ns.vtk_to_numpy(lines.GetConnectivityArray()).astype("<u4")
+        if _LINE_SPACING_MM and out.GetNumberOfPolys() == 0:    # a pure line mesh: thin, then compact the points
+            kept, offsets, lconn = _resample_lines(pts, offsets, lconn, float(_LINE_SPACING_MM))
+            pts = np.ascontiguousarray(kept, dtype="<f4")
+            geom.update({"points": _mesh_blob(pts.tobytes(), blobdir), "pointCount": int(len(pts))})
+            node.setdefault("source", {})["lineSpacingMm"] = float(_LINE_SPACING_MM)
+        geom.update({"lines": _mesh_blob(lconn.tobytes(), blobdir), "lineOffsets": _mesh_blob(offsets.tobytes(), blobdir),
+                     "lineCount": int(len(offsets) - 1)})
     _MESH_CACHE[node_id] = (key, geom)
     node.update(geom)
     return node
@@ -346,7 +404,20 @@ def _segmentation_node(seg, node_id, blobdir):
         # are fill 0.5 + outline 1.0, both visible) — SlicerLive mirrors these per-slice.
         node["fill2D"] = {"visible": bool(dn.GetVisibility2DFill()), "opacity": float(dn.GetOpacity2DFill())}
         node["outline2D"] = {"visible": bool(dn.GetVisibility2DOutline()), "opacity": float(dn.GetOpacity2DOutline())}
+        node["visible3D"] = _segmentation_visible_3d(seg, dn)
     return node
+
+
+def _segmentation_visible_3d(seg, dn):
+    """What Slicer actually draws in 3D: Visibility3D on AND a closed-surface representation present. A
+    labelmap-only segmentation (FreeSurfer's aseg loaded as labels) has Visibility3D on by default yet
+    shows nothing in Slicer's 3D view, and a viewer that always builds a 3D field from the labelmap
+    would bury the models under it."""
+    try:
+        closed = slicer.vtkSegmentationConverter.GetSegmentationClosedSurfaceRepresentationName()
+        return bool(dn.GetVisibility3D()) and bool(seg.GetSegmentation().ContainsRepresentation(closed))
+    except Exception:  # noqa: BLE001
+        return bool(dn.GetVisibility3D())
 
 
 def _segmentation_display_event(seg):
@@ -367,6 +438,7 @@ def _segmentation_display_event(seg):
         disp["opacity"] = float(dn.GetOpacity())
         disp["fill2D"] = {"visible": bool(dn.GetVisibility2DFill()), "opacity": float(dn.GetOpacity2DFill())}
         disp["outline2D"] = {"visible": bool(dn.GetVisibility2DOutline()), "opacity": float(dn.GetOpacity2DOutline())}
+        disp["visible3D"] = _segmentation_visible_3d(seg, dn)
     segn = seg.GetSegmentation()
     for i in range(segn.GetNumberOfSegments()):
         sid = segn.GetNthSegmentID(i)
@@ -486,8 +558,11 @@ def _color_table_node(n, node_id, max_entries=4096):
         for i in range(min(ncol, max_entries)):
             n.GetColor(i, rgba)
             entries.append([rgba[0], rgba[1], rgba[2], rgba[3]])
-    return {"type": "colorTable", "id": node_id, "name": n.GetName(), "entries": entries,
-            "continuous": continuous, "range": rng, "source": {"mrmlClass": n.GetClassName()}}
+    node = {"type": "colorTable", "id": node_id, "name": n.GetName(), "entries": entries,
+            "continuous": continuous, "source": {"mrmlClass": n.GetClassName()}}
+    if rng is not None:                 # the schema's `range` is number[2]; a discrete table has none
+        node["range"] = rng
+    return node
 
 
 def _view_chrome(n):
@@ -526,6 +601,69 @@ def _3d_view_node(n, node_id):
         if cam.GetLayoutName() == n.GetLayoutName():
             node["refs"]["camera"] = [cam.GetID()]
     return node
+
+
+# ---- subject hierarchy -----------------------------------------------------
+
+def _folder_id(sh, item):
+    """A folder's mrson id: its vtkMRMLFolderDisplayNode id when it owns one (stable across sessions
+    and already a node id), else the subject-hierarchy node id plus the item id."""
+    dn = sh.GetItemDataNode(item)
+    if dn is not None and dn.IsA("vtkMRMLFolderDisplayNode"):
+        return dn.GetID()
+    return f"{sh.GetID()}:item{int(item)}"
+
+
+def _add_folders(nodes):
+    """Mirror the Subject Hierarchy onto the exported nodes: every exported data node that sits under a
+    folder gets refs.folder = [<folder id>]; each folder becomes a `folder` node (nested folders point at
+    their parent the same way). Folders that contain nothing exported are not emitted."""
+    sh = slicer.vtkMRMLSubjectHierarchyNode.GetSubjectHierarchyNode(slicer.mrmlScene)
+    if sh is None:
+        return
+    root = sh.GetSceneItemID()
+    folders = {}
+
+    def folder_node(item):
+        fid = _folder_id(sh, item)
+        if fid in folders:
+            return fid
+        dn = sh.GetItemDataNode(item)
+        f = {"type": "folder", "id": fid, "name": sh.GetItemName(item), "frame": "RAS",
+             "visible": bool(sh.GetItemDisplayVisibility(item)), "expanded": bool(sh.GetItemExpanded(item)),
+             "refs": {}, "source": {"mrmlClass": dn.GetClassName() if dn is not None else "vtkMRMLSubjectHierarchyNode",
+                                    "shItemID": int(item)}}
+        if dn is not None and dn.IsA("vtkMRMLFolderDisplayNode"):
+            f["visible"] = bool(dn.GetVisibility())
+            try:
+                if dn.GetApplyDisplayPropertiesOnBranch():
+                    f["opacity"] = float(dn.GetOpacity()); f["color"] = _rgba(dn.GetColor())
+            except Exception:  # noqa: BLE001
+                pass
+        folders[fid] = f
+        parent = sh.GetItemParent(item)
+        if parent and parent != root and _is_folder(sh, parent):
+            f["refs"]["folder"] = [folder_node(parent)]
+        return fid
+
+    for nid, nd in list(nodes.items()):
+        if nd.get("type") in ("folder",) or nd.get("type", "").endswith("Display"):
+            continue
+        mrml = slicer.mrmlScene.GetNodeByID(nid)
+        if mrml is None:
+            continue
+        item = sh.GetItemByDataNode(mrml)
+        if not item:
+            continue
+        parent = sh.GetItemParent(item)
+        if parent and parent != root and _is_folder(sh, parent):
+            nd.setdefault("refs", {})["folder"] = [folder_node(parent)]
+    nodes.update(folders)
+
+
+def _is_folder(sh, item):
+    dn = sh.GetItemDataNode(item)
+    return dn is None or dn.IsA("vtkMRMLFolderDisplayNode")
 
 
 # ---- driver ----------------------------------------------------------------
@@ -609,13 +747,24 @@ def _add_displayable(nodes, displayable, build_fn, node_id, blobdir=None):
     nodes.update(tf_nodes)
 
 
-def serialize_mrson(outdir, name):
-    """Serialize the live MRML scene -> <outdir>/<name>.mrson.json + <outdir>/blobs/... ."""
+def serialize_mrson(outdir, name, include=None, line_spacing_mm=None):
+    """Serialize the live MRML scene -> <outdir>/<name>.mrson.json + <outdir>/blobs/... .
+
+    include: optional predicate on a displayable MRML node (volume / model / markup / segmentation);
+             False leaves it and its display nodes out of the document. Default: everything.
+    line_spacing_mm: optional streamline thinning for meshes with polylines (fibre bundles): keep real
+             points at least this far apart. None (default) writes every point. Recorded per node as
+             source.lineSpacingMm."""
+    global _LINE_SPACING_MM
+    _LINE_SPACING_MM = line_spacing_mm
+    include = include or (lambda n: True)
     blobdir = os.path.join(outdir, "blobs")
     os.makedirs(blobdir, exist_ok=True)
     nodes = {}
 
     for vol in slicer.util.getNodesByClass("vtkMRMLScalarVolumeNode"):
+        if not include(vol):
+            continue
         try:
             _add_displayable(nodes, vol, _image_node, vol.GetID(), blobdir)
         except Exception as e:  # noqa: BLE001
@@ -626,6 +775,8 @@ def serialize_mrson(outdir, name):
             dn0 = m.GetDisplayNode()
             if m.GetID() in nodes or m.GetHideFromEditors() or (dn0 is not None and dn0.GetClassName() == "vtkMRMLSliceDisplayNode"):
                 continue                                          # skip Slicer's internal slice-plane models
+            if not include(m):
+                continue
             try:
                 _add_displayable(nodes, m, _mesh_node, m.GetID(), blobdir)
             except Exception as e:  # noqa: BLE001
@@ -636,7 +787,7 @@ def serialize_mrson(outdir, name):
     for cls in ("vtkMRMLMarkupsFiducialNode", "vtkMRMLMarkupsLineNode", "vtkMRMLMarkupsAngleNode",
                 "vtkMRMLMarkupsCurveNode", "vtkMRMLMarkupsPlaneNode", "vtkMRMLMarkupsROINode"):
         for mk in slicer.util.getNodesByClass(cls):
-            if mk.GetID() in nodes:
+            if mk.GetID() in nodes or not include(mk):
                 continue
             try:
                 _add_displayable(nodes, mk, _markup_node, mk.GetID())
@@ -644,7 +795,7 @@ def serialize_mrson(outdir, name):
                 print(f"mrson: skipped markup {mk.GetID()}: {e}")
 
     for seg in slicer.util.getNodesByClass("vtkMRMLSegmentationNode"):
-        if seg.GetID() in nodes:
+        if seg.GetID() in nodes or not include(seg):
             continue
         try:
             nodes[seg.GetID()] = _segmentation_node(seg, seg.GetID(), blobdir)
@@ -660,6 +811,8 @@ def serialize_mrson(outdir, name):
         for n in slicer.util.getNodesByClass(cls):
             if n.GetID() in nodes:
                 continue
+            if cls == "vtkMRMLTransformNode" and n.GetHideFromEditors():
+                continue                                          # Slicer's internal slice-view transforms
             try:
                 nodes[n.GetID()] = build(n, n.GetID())
             except Exception as e:  # noqa: BLE001
@@ -687,6 +840,11 @@ def serialize_mrson(outdir, name):
                     nodes[cid] = _color_table_node(cn, cid)
                 except Exception as e:  # noqa: BLE001
                     print(f"mrson: skipped color table {cid}: {e}")
+
+    try:
+        _add_folders(nodes)                               # subject-hierarchy folders + refs.folder
+    except Exception as e:  # noqa: BLE001
+        print(f"mrson: subject hierarchy not exported: {e}")
 
     wrapper = {"mrson": 0, "blobBase": "blobs/", "nodes": nodes}
     scene_path = os.path.join(outdir, f"{name}.mrson.json")

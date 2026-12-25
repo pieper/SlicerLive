@@ -17,6 +17,7 @@ import { placeClick, removeControlPointOp } from "../../logic/markups/placer.ts"
 import { measurementsFor, polygonArea, polylineLength, type MarkupType } from "../../logic/markups/measurements.ts";
 import { interpolateCurve } from "../../logic/markups/curve.ts";
 import { VtkCamera } from "../vtk-camera.ts";
+import { FiberDisplayableManager } from "../fiber-manager.ts";
 import type { Field, ImageField } from "../fields.ts";
 import { SlicePlaneField } from "../slice-plane-field.ts";
 import { mountAdaptive3d } from "../demos/accum-loop.ts";
@@ -36,7 +37,7 @@ import {
   type SceneMeshData, type SlicePlane, type SliceLayers, type ThreeDChrome, ModelDisplayableManager, ThreeDViewDisplayableManager, TransformDisplayableManager, type Vec3, ViewStateDisplayableManager, type ViewState, VolumeLayersDisplayableManager, VolumeRenderingDisplayableManager, ModuleRegistryDisplayableManager } from "../livescene.ts";
 
 export interface ViewCellRect { id: string; kind: string; name: string; view: { x: number; y: number; w: number; h: number } }
-export interface LiveViews { live: LiveScene; sync: LiveSync; resize(): void; setCells(cells: ViewCellRect[]): void; camera(): { position: Vec3; focalPoint: Vec3; viewUp: Vec3; viewAngle: number }; cells(): string[]; fitVolume(rasLo: Vec3, rasHi: Vec3, ijkToRAS: number[]): void }
+export interface LiveViews { live: LiveScene; sync: LiveSync; resize(): void; setCells(cells: ViewCellRect[]): void; camera(): { position: Vec3; focalPoint: Vec3; viewUp: Vec3; viewAngle: number }; fibers(): { bundles: number; strands: number; capsules: number; fraction: number }; budget3d(): { targetMs: number; budgetPx: number; scale: number }; cells(): string[]; fitVolume(rasLo: Vec3, rasHi: Vec3, ijkToRAS: number[]): void }
 
 const PEER_STROKE_MS = 60;            // rate limit for strokes sent to a peer app (the native path has none)
 const PAINT_COMMIT_IDLE_MS = 120;     // store the labelmap this long after the hand stops
@@ -132,12 +133,18 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     const pass = enc.beginRenderPass({ colorAttachments: [{ view: ctx.getCurrentTexture().createView({ format: srgb }), clearValue: { r: 0.02, g: 0.024, b: 0.04, a: 1 }, loadOp: "clear", storeOp: "store" }] });
     pass.end(); gpu.device.queue.submit([enc.finish()]);
   };
+  // Interaction policy: DETAIL OVER FRAME RATE. The budget controller only downsamples a moving frame
+  // when one native frame costs more than INTERACTIVE_MS, so a heavy scene (an atlas of 8M triangles
+  // and a million capsules) stays at full resolution while it is dragged at roughly 1-2 fps rather than
+  // dropping to a 40%-scale blur at 60 fps. It starts at the native budget (no ramp-up from a small
+  // first frame) and shrinks only if the GPU really cannot keep that rate.
+  const INTERACTIVE_MS = 700;
   const a3d = mountAdaptive3d({
     scene: () => scene,
     view: () => three.ctx.getCurrentTexture().createView({ format: srgb }),
     size: () => ({ w: threeVisible ? three.canvas.width : 0, h: three.canvas.height }),
     setCamera: (s, w, h) => s.setCamera(camera.position, camera.focalPoint, camera.viewUp, camera.viewAngle, w, h),
-    gpu, movingScaleCap: 0.4, target: 8,
+    gpu, movingScaleCap: 1, targetMs: INTERACTIVE_MS, startPx: 8e6, target: 8,
     onFrame: () => { drawThreeOverlay(); cfg.onFrame?.(); },
   });
   let meshes: SceneMeshData[] = [];
@@ -311,7 +318,7 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
   // Closed-loop budget for the MOVING (interactive) slice frames: measured GPU time steers a resolution
   // scale so a heavy reslice (weak GPU, retina 4-up, multi-layer composite) degrades to keep latency low,
   // snapping back to native the moment the view settles. A cheap reslice sits at scale 1 (native).
-  const sliceBudget = new BudgetController({ targetMs: 14 });
+  const sliceBudget = new BudgetController({ targetMs: 250, startPx: 8e6 });   // same policy as the 3D view: native unless a reslice is slower than ~4 fps
   /** Paint one cell's reslice + overlay. `moving` → render downsampled and blit up (renderUpscaled) at
    *  the budgeted scale; else native. The coalesced scheduler decides moving-vs-settled and when. */
   const paintSlice = (c: SliceCell, moving: boolean) => {
@@ -392,11 +399,12 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
   };
 
   const markupsDM = new MarkupsDisplayableManager();
+  const fiberDM = new FiberDisplayableManager(gpu.device);          // tractography: `mesh` nodes with polylines
   const moduleRegistry = new ModuleRegistryDisplayableManager();   // S11: union of every peer's `module` nodes
   const live = new LiveScene(cfg.httpBase, [
     new LayoutDisplayableManager(), new CameraDisplayableManager(), new VolumeRenderingDisplayableManager(gpu.device), new VolumeLayersDisplayableManager(gpu.device),
     new SliceDisplayableManager(), new SegmentationDisplayableManager(gpu.device, 1.5), markupsDM, new RoiCropDisplayableManager(),
-    viewStateDM, new TransformDisplayableManager(), new ModelDisplayableManager(), new ThreeDViewDisplayableManager(), moduleRegistry,
+    viewStateDM, new TransformDisplayableManager(), new ModelDisplayableManager(), fiberDM, new ThreeDViewDisplayableManager(), moduleRegistry,
   ]);
   live.view = view;
   const hub = (cfg.peers?.length ?? 0) > 0;
@@ -980,6 +988,8 @@ export function mountLiveViews(gpu: Gpu, root: HTMLElement, cfg: { httpBase: str
     },
     // numeric state for tests (render/introspect.ts): the 3D camera as a vtkCamera-comparable pose
     camera: () => ({ position: [...camera.position] as Vec3, focalPoint: [...camera.focalPoint] as Vec3, viewUp: [...camera.viewUp] as Vec3, viewAngle: camera.viewAngle }),
+    fibers: () => fiberDM.stats,
+    budget3d: () => ({ targetMs: a3d.budget.targetMs, budgetPx: a3d.budget.budgetPx, scale: a3d.budget.scale(three.canvas.width, three.canvas.height) }),
     cells: () => [...cells.keys()],
     getSliceOffset, setSliceOffset, sliceOffsetRange, setSliceIn3D, sliceIn3D: () => [...sliceIn3D.keys()],
     setSliceIntersections: (on: boolean) => { sliceIntersections = on; renderSlices(); },

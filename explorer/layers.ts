@@ -49,11 +49,15 @@ const RULES: [RegExp, string, Kind][] = [
   [/^render\/(segment-cards|scene-cards|cine-filmstrip)\.ts$/, "ui", "control"],
 
   [/^render\/(livesync|transport|recorder|recording|av1-presenter|reconstructor|rate-limiter|budget-controller|codec)\.ts$/, "sync", "sync"],
+  // a static document delivered into a LiveScene as if it were a peer's snapshot
+  [/^render\/scene-document\.ts$/, "sync", "sync"],
   [/^render\/(sessions|moduleserver)\//, "sync", "sync"],
   [/^(server|ModuleServer)\//, "sync", "sync"],
 
   [/^render\/livescene\.ts$/, "core", "model"],
   [/^logic\/seged-manager\.ts$/, "core", "manager"],
+  // a displayable manager that lives in its own file (the others are classes in livescene.ts)
+  [/^render\/fiber-manager\.ts$/, "core", "manager"],
 
   [/^mrson\//, "mrson", "schema"],
   [/^render\/(mrson|liveops|commits)\.ts$/, "mrson", "schema"],

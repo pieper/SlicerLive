@@ -138,6 +138,10 @@
     {
       "id": "refsArrays",
       "rule": "every refs value is an array of strings, even for one target"
+    },
+    {
+      "id": "refsDirection",
+      "rule": "hierarchy edges point from member to container: refs.transform (transformable -> transform), refs.folder (node -> folder), refs.parent (transform -> parent transform). A container never lists its members."
     }
   ],
   "types": {
@@ -183,8 +187,20 @@
         "bounds": {
           "kind": "number[]",
           "len": 6
+        },
+        "lines": {
+          "kind": "bulk-hash",
+          "doc": "uint32 point indices of all polylines, concatenated (VTK connectivity array)"
+        },
+        "lineOffsets": {
+          "kind": "bulk-hash",
+          "doc": "uint32[lineCount+1] start index of each polyline in `lines` (VTK offsets array)"
+        },
+        "lineCount": {
+          "kind": "int"
         }
-      }
+      },
+      "doc": "Surface and/or line geometry in RAS world. `points` is always present when the mesh has geometry; `triangles` when it has faces; `lines` + `lineOffsets` when it has polylines (tractography streamlines, curves). A mesh may carry both. Lines use the VTK cell-array layout: `lineOffsets` is uint32[lineCount+1] and `lines` is the uint32 point indices of every polyline concatenated, so polyline i is lines[lineOffsets[i] : lineOffsets[i+1]]."
     },
     "segmentation": {
       "fields": {
@@ -218,6 +234,10 @@
         },
         "outline2D": {
           "kind": "object"
+        },
+        "visible3D": {
+          "kind": "bool",
+          "doc": "Whether the producer showed this segmentation in 3D: Slicer's display Visibility3D AND a closed-surface representation existing (a labelmap-only segmentation with Visibility3D on draws nothing in Slicer's 3D view). Absent means true. Slice (2D) visibility is `visible` with fill2D/outline2D."
         }
       }
     },
@@ -332,10 +352,24 @@
           "kind": "bool"
         },
         "representation": {
-          "kind": "int"
+          "kind": "enum",
+          "values": [
+            "points",
+            "wireframe",
+            "surface"
+          ],
+          "doc": "A NEUTRAL STRING (serialize_mrson.py maps vtkMRMLModelDisplayNode's 0/1/2). This table said `int` while the shipped producer wrote strings; the string is normative. See divergence 9 in mrson/README.md."
         },
         "visible": {
           "kind": "bool"
+        },
+        "lineWidth": {
+          "kind": "number",
+          "doc": "line rendering width in screen pixels (vtkMRMLModelDisplayNode / vtkMRMLFiberBundleLineDisplayNode GetLineWidth)"
+        },
+        "tubeRadius": {
+          "kind": "number",
+          "doc": "radius in mm when polylines are drawn as tubes (vtkMRMLFiberBundleTubeDisplayNode GetTubeRadius). A consumer that always draws tubes may use it as the tube radius even when the producer's tube display was hidden."
         }
       }
     },
@@ -622,6 +656,25 @@
         "range": {
           "kind": "number[]",
           "len": 2
+        }
+      }
+    },
+    "folder": {
+      "doc": "A grouping node: a Subject Hierarchy folder (vtkMRMLSubjectHierarchyNode item with no data node, or one whose data node is a vtkMRMLFolderDisplayNode). Membership is an edge FROM the member: a data node or a nested folder carries refs.folder = [<folder id>], the same direction as refs.transform, so adding a member never rewrites the folder. A folder's `visible: false` hides every node under it (Slicer's branch visibility); `expanded` is UI state. `subject`/`study`/`series` from MRSON-LIVESCENE section 1a remain the DICOM-shaped grouping; `folder` is the free-form one.",
+      "fields": {
+        "visible": {
+          "kind": "bool"
+        },
+        "expanded": {
+          "kind": "bool"
+        },
+        "opacity": {
+          "kind": "number",
+          "doc": "vtkMRMLFolderDisplayNode opacity, applied on the branch when the producer had ApplyDisplayPropertiesOnBranch"
+        },
+        "color": {
+          "kind": "number[]",
+          "len": 4
         }
       }
     },

@@ -132,3 +132,41 @@ python3 mrson/validate.py <file>         # the same, from Python
 The conformance test validates the gallery corpus at `../live/{scenes,legacy/scenes}` **when that
 sibling checkout is present**, and skips it otherwise — the published scenes are the strongest
 evidence available that the schema describes reality, but they are not in this repository.
+
+**9. `modelDisplay.representation` is a neutral string, not the MRML integer.**
+The table said `int`; `serialize_mrson.py::_display_node` has always written `"points"` / `"wireframe"` /
+`"surface"`, mapped from `vtkMRMLModelDisplayNode::GetRepresentation`. The string is what §1a asks for
+(compare `interaction.mode`, divergence 8), nothing reads the integer, and the conformance corpus only
+ever contained the string — so the schema moved, not the producer.
+
+## What the FOCUS atlas added (2026-12-25)
+
+Loading the FOCUS subcortical atlas (180 structures, 77 fibre tracts, a merged labelmap with its own
+colour table, all organised in Subject Hierarchy folders) into a LiveScene needed three things the
+neutral core did not have. Each was checked against the stress test's tripwire — *does the core grow a
+domain concept?* — and each is geometry or grouping, not a domain concept, so each went into the core
+rather than a profile:
+
+- **Polylines on `mesh`** (`lines`, `lineOffsets`, `lineCount`): a streamline is a line cell the way a
+  triangle is a face cell. The VTK cell-array layout (offsets + connectivity) is used unchanged so a
+  producer copies two arrays and a consumer slices one. `bulkFields` and `logic/bulk.ts::BULK_FIELDS`
+  both list the two new roles, pinned by the conformance test. Tractography is drawn by
+  `render/fiber-manager.ts` (capsule tubes in the ray-march) from the same `mesh` node the model
+  manager sees; a mesh with both faces and lines is drawn by both.
+- **`modelDisplay.lineWidth` / `tubeRadius`**: how a line is drawn. The tube radius is kept even when
+  Slicer's tube display node was hidden, because SlicerLive always draws tubes.
+- **`folder`** with member-to-container `refs.folder`: Slicer's Subject Hierarchy folder, including the
+  `vtkMRMLFolderDisplayNode` case where the folder owns a data node. The edge direction matches
+  `refs.transform` (recorded as the `refsDirection` invariant) so that adding a member is a write to the
+  member alone. A folder's `visible: false` hides its whole branch, which the model and fibre managers
+  honour through `logic/hierarchy.ts::effectiveVisible`.
+
+- **`segmentation.visible3D`**: what the producer actually drew in 3D. Slicer shows a segmentation in
+  3D only when its display's Visibility3D is on *and* a closed-surface representation exists; FreeSurfer's
+  aseg loaded as labels has the flag on and no surfaces, so Slicer's 3D view is empty while SlicerLive,
+  which always builds a 3D field from the labelmap, buried the atlas under it. Absent means true.
+
+Not added: a non-linear transform payload. FOCUS reaches native space through an ANTs SyN warp, and the
+serializer bakes it into the mesh points (as it always did for any `vtkGeneralTransform`), so the
+document needs no displacement field. That remains the `spatial` profile's problem (SlicerTwin
+register A16).

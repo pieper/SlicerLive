@@ -8,6 +8,8 @@ import { readVolume, sniff } from "../../logic/readers/registry.ts";
 import { fetchZarrVolumeNative, type ZarrDesc } from "../zarr.ts";
 import { indexDirectory, indexFiles, loadDcmjs, loadEntry, type SeriesEntry } from "../../logic/readers/dicom-local.ts";
 import { downloadSample } from "../../logic/sample-data.ts";
+import { childrenOf, effectiveVisible } from "../../logic/hierarchy.ts";
+import type { MrsonNode } from "../mrson.ts";
 
 export interface LoadPanelOpts {
   live: LiveScene;
@@ -107,22 +109,55 @@ export function registerLoadPanel(shell: AppShell, opts: LoadPanelOpts): void {
     (el.querySelector('[data-act="dicom-files"]') as HTMLButtonElement).addEventListener("click", () => dicomInput.click());
     dicomInput.addEventListener("change", async () => { if (dicomInput.files?.length) { status("scanning files…"); showSeries(await indexFiles(Array.from(dicomInput.files), indexProgress)); } dicomInput.value = ""; });
 
-    // Subject Hierarchy: every data node (any type) unless hidden, with per-node operations.
+    // Subject Hierarchy: every data node (any type) unless hidden, grouped under `folder` nodes (members
+    // point at their folder with refs.folder — logic/hierarchy.ts), with per-node operations. A folder's
+    // eye hides its whole branch, as in Slicer; a member's eye toggles its own (display) visibility.
     const shEl = el.querySelector(".sl-sh") as HTMLElement;
-    const DATA_TYPES = new Set(["image", "segmentation", "markup", "model", "transform"]);
-    const ICON: Record<string, string> = { image: "🧊", segmentation: "🎨", markup: "📍", model: "🧩", transform: "⭮" };
+    const DATA_TYPES = new Set(["image", "segmentation", "markup", "mesh", "transform", "folder"]);
+    const ICON: Record<string, string> = { image: "🧊", segmentation: "🎨", markup: "📍", mesh: "🧩", transform: "⭮", folder: "📁" };
+    const collapsed = new Set<string>();           // folder ids the user (or the producer's `expanded`) closed
+    const seenFolders = new Set<string>();
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+    /** The node whose `visible` the eye toggles: a mesh keeps visibility on its modelDisplay. */
+    const visTarget = (n: MrsonNode): MrsonNode => {
+      if (n.type !== "mesh") return n;
+      const ids = ((n.refs as Record<string, string[]> | undefined)?.display) ?? [];
+      const ds = ids.map((id) => opts.live.nodes.get(id)).filter((d): d is MrsonNode => !!d);
+      return ds.find((d) => d.visible !== false) ?? ds[0] ?? n;
+    };
     const refresh = () => {
-      const nodes = [...opts.live.nodes.values()].filter((n) => DATA_TYPES.has(n.type as string) && !(n as { hidden?: boolean }).hidden);
-      shEl.innerHTML = nodes.length ? nodes.map((n) => {
-        const kind = n.type === "image" && (n as { labelmap?: boolean }).labelmap ? "labelmap" : n.type;
-        const detail = n.type === "image" ? ((n.dims as number[] | undefined)?.join("×") ?? "") : n.type === "markup" ? `${((n.controlPoints as unknown[] | undefined) ?? []).length} pts` : "";
-        return `<div class="sl-sh-row" data-id="${n.id}"><span class="sl-sh-icon">${ICON[n.type as string] ?? "•"}</span><span class="sl-sh-name" title="${kind}">${n.name ?? n.id}</span><span class="sl-hint">${detail}</span><span class="sl-sh-ops"><button data-vis="${n.id}" title="Show/hide">${(n.visible === false) ? "🚫" : "👁"}</button><button data-ren="${n.id}" title="Rename">✎</button><button data-del="${n.id}" title="Delete">✕</button></span></div>`;
-      }).join("") : `<p class="sl-hint">No data yet — open a file or load sample data.</p>`;
-      shEl.querySelectorAll("[data-vis]").forEach((b) => b.addEventListener("click", () => { const id = (b as HTMLElement).dataset.vis!; const n = opts.live.nodes.get(id); opts.live.write({ op: "patch", id, path: "#/visible", value: n?.visible === false }); }));
+      const all = [...opts.live.nodes.values()].filter((n) => DATA_TYPES.has(n.type as string) && !(n as { hidden?: boolean }).hidden);
+      for (const n of all) if (n.type === "folder" && !seenFolders.has(n.id)) { seenFolders.add(n.id); if (n.expanded === false) collapsed.add(n.id); }
+      const ids = new Set(all.map((n) => n.id));
+      // a member whose folder is not in the scene (partial closure) is shown at the top level
+      const parentOf = (n: MrsonNode) => { const f = ((n.refs as Record<string, string[]> | undefined)?.folder ?? [])[0]; return f && ids.has(f) ? f : undefined; };
+      const rows: string[] = [];
+      const walk = (folderId: string | undefined, depth: number, seen: Set<string>) => {
+        for (const n of all) {
+          if (parentOf(n) !== folderId || seen.has(n.id)) continue;
+          seen.add(n.id);
+          const isFolder = n.type === "folder";
+          const shown = effectiveVisible(n, opts.live.nodes, isFolder ? n.visible !== false : visTarget(n).visible !== false);
+          const kind = n.type === "image" && (n as { labelmap?: boolean }).labelmap ? "labelmap" : n.type;
+          const count = isFolder ? childrenOf(n.id, all).length : 0;
+          const detail = n.type === "image" ? ((n.dims as number[] | undefined)?.join("×") ?? "") : n.type === "markup" ? `${((n.controlPoints as unknown[] | undefined) ?? []).length} pts`
+            : n.type === "mesh" ? (n.lineCount ? `${n.lineCount} lines` : n.triangleCount ? `${n.triangleCount} tris` : "") : isFolder ? `${count}` : "";
+          const twisty = isFolder ? `<button class="sl-sh-twisty" data-fold="${n.id}" title="${collapsed.has(n.id) ? "Expand" : "Collapse"}">${collapsed.has(n.id) ? "▸" : "▾"}</button>` : "";
+          rows.push(`<div class="sl-sh-row${shown ? "" : " sl-sh-hidden"}" data-id="${n.id}" data-depth="${depth}" style="padding-left:${depth * 14}px${shown ? "" : ";opacity:.55"}">${twisty}<span class="sl-sh-icon">${ICON[n.type as string] ?? "•"}</span><span class="sl-sh-name" title="${kind}">${esc((n.name as string) ?? n.id)}</span><span class="sl-hint" style="margin-left:6px">${detail}</span><span class="sl-sh-ops"><button data-vis="${n.id}" title="Show/hide${isFolder ? " (whole folder)" : ""}">${shown ? "👁" : "🚫"}</button><button data-ren="${n.id}" title="Rename">✎</button><button data-del="${n.id}" title="Delete">✕</button></span></div>`);
+          if (isFolder && !collapsed.has(n.id)) walk(n.id, depth + 1, seen);
+        }
+      };
+      walk(undefined, 0, new Set<string>());
+      shEl.innerHTML = rows.length ? rows.join("") : `<p class="sl-hint">No data yet — open a file or load sample data.</p>`;
+      shEl.querySelectorAll("[data-fold]").forEach((b) => b.addEventListener("click", () => { const id = (b as HTMLElement).dataset.fold!; if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id); refresh(); }));
+      shEl.querySelectorAll("[data-vis]").forEach((b) => b.addEventListener("click", () => { const id = (b as HTMLElement).dataset.vis!; const n = opts.live.nodes.get(id); if (!n) return; const t = visTarget(n); opts.live.write({ op: "patch", id: t.id, path: "#/visible", value: t.visible === false }); }));
       shEl.querySelectorAll("[data-ren]").forEach((b) => b.addEventListener("click", () => { const id = (b as HTMLElement).dataset.ren!; const n = opts.live.nodes.get(id); const name = globalThis.prompt?.("Rename", (n?.name as string) ?? id); if (name) opts.live.write({ op: "patch", id, path: "#/name", value: name }); }));
       shEl.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { opts.live.write({ op: "del", id: (b as HTMLElement).dataset.del! }); }));
     };
-    opts.live.subscribe((c) => { if (DATA_TYPES.has(c.type as string) || c.kind === "remove") refresh(); });
+    // hundreds of nodes arrive in a burst when a scene loads: re-render once per ~frame, not per node
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = () => { if (pending !== undefined) return; pending = setTimeout(() => { pending = undefined; refresh(); }, 40); };
+    opts.live.subscribe((c) => { if (DATA_TYPES.has(c.type as string) || c.type === "modelDisplay" || c.kind === "remove") scheduleRefresh(); });
     refresh();
   } });
 

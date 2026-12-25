@@ -107,6 +107,7 @@ export function mountAdaptive3d(opts: {
   gpu: Gpu;
   target?: number;                                // AA convergence target (default 24)
   targetMs?: number;                              // budget frame-time target (default 16)
+  startPx?: number;                               // initial pixel budget (default 0.35 MP; pass maxPx to start at native)
   movingScaleCap?: number;                        // max resolution scale WHILE MOVING (default 1; <1 for heavy scenes)
   /** Opt-in (default 1 = off). Once a moving frame is already at NATIVE resolution, spend any
    *  remaining frame budget on jittered samples of that frame instead of leaving it idle. At a low
@@ -117,7 +118,7 @@ export function mountAdaptive3d(opts: {
   idleGapMs?: number;                             // stay in cheap MOVING mode this long after the last kick (default 120)
   onFrame?: () => void;                           // after each 3D frame (e.g. redraw a crosshair overlay)
 }): Adaptive3d {
-  const budget = new BudgetController({ targetMs: opts.targetMs ?? 16 });
+  const budget = new BudgetController({ targetMs: opts.targetMs ?? 16, startPx: opts.startPx });
   const DBG = typeof location !== "undefined" && new URLSearchParams(location.search).has("perf");
   let dbgN = 0, dbgMoving = 0, dbgSettled = 0, dbgLast = 0;
   const dbgTick = (kind: "mov" | "set", ms: number, s: number, k = 1) => {

@@ -84,10 +84,13 @@ Deno.test("conformance: every blob a validated scene names is reachable from blo
   const h = (c: string) => "sha256-" + c.repeat(64);
   const mesh: MrsonNode = { id: "m1", type: "mesh", points: h("a"), triangles: h("b"), normals: h("c") } as never;
   const viaMap: MrsonNode = { id: "m2", type: "mesh", blobs: { points: h("d"), polys: h("e"), normals: h("f") } } as never;
+  // and a streamline mesh (tractography): points + lines + lineOffsets, no triangles at all
+  const streamlines: MrsonNode = { id: "m3", type: "mesh", points: h("1"), lines: h("2"), lineOffsets: h("3"), lineCount: 7 } as never;
   mustBeClean("flat mesh", validateScene(sceneOf([mesh])));
   mustBeClean("mesh with a blobs map", validateScene(sceneOf([viaMap])));
-  const got = blobRefs([mesh, viaMap]);
-  for (const c of ["a", "b", "c", "d", "e", "f"]) {
+  mustBeClean("streamline mesh", validateScene(sceneOf([streamlines])));
+  const got = blobRefs([mesh, viaMap, streamlines]);
+  for (const c of ["a", "b", "c", "d", "e", "f", "1", "2", "3"]) {
     assert(got.has(h(c)), `blobRefs() did not reach the ${c} blob; schema/bulk.schema.json bulkFields lists it`);
   }
 });

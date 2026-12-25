@@ -19,6 +19,7 @@ class Segmentation extends SceneNode {
   ijkToRAS?: Matrix4;
   zarr?: ZarrRef;
   visible: boolean = true;
+  visible3D?: boolean;
   opacity?: number;
   fill2D?: Record<string, unknown>;
   outline2D?: Record<string, unknown>;

@@ -261,6 +261,8 @@
       "points": "hash",
       "triangles": "hash",
       "normals": "hash",
+      "lines": "hash",
+      "lineOffsets": "hash",
       "dicom": "dicom"
     },
     "any": {
