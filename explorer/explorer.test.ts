@@ -35,10 +35,14 @@ Deno.test("the sl tree covers sl.d.ts and every member an example uses exists", 
   for (const a of model.apps.filter((x) => x.entry.endsWith(".html"))) assert(a.sl.length > 5, `${a.id} uses sl`);
 });
 
-Deno.test("the sl examples do not reach LiveScene yet; the Slicer app does", () => {
+Deno.test("the sl examples reach LiveScene, through the same views as the Slicer app", () => {
   const has = (app: string, id: string) => model.apps.find((a) => a.id === app)!.modules.includes(id);
-  assert(!has("segroulette-sl", "render/livescene.ts"));
-  assert(has("slicer-app", "render/livescene.ts"));
+  for (const app of ["segroulette-sl", "bir-sl", "slicer-app"]) {
+    assert(has(app, "render/livescene.ts"), `${app} reaches LiveScene`);
+    assert(has(app, "render/moduleserver/live-views.ts"), `${app} draws with the displayable managers' views`);
+  }
+  // sl is no longer built on the SEGRoulette demo's private scene
+  assert(!has("segroulette-sl", "render/demos/segroulette-scene.ts"));
 });
 
 Deno.test("layout is deterministic, inside its plate, and pickable", () => {
@@ -61,7 +65,8 @@ Deno.test("layout is deterministic, inside its plate, and pickable", () => {
 // it does, lower BASELINE; a new one fails here and shows red in the explorer.
 // 68: render/sequence.ts takes its index lookup and playback clock from logic/sequences.ts so the
 // cine path and SequencesLogic share one implementation (same direction as livescene -> logic/transforms).
-const BASELINE = 68;
+// 67: api/sl.ts no longer imports the SEGRoulette demo's scene (api -> app); it is built on LiveScene.
+const BASELINE = 67;
 Deno.test("layering does not get worse", () => {
   const up = upward(model);
   const layer = new Map(model.modules.map((m) => [m.id, m.layer]));

@@ -12,7 +12,7 @@ export type ViewKind = "axial" | "coronal" | "sagittal" | "3d";
 export type Tool = "scroll" | "windowLevel" | "zoom" | "pan";
 
 export interface Sl {
-  /** Put a view in `el`. It fills the element and follows its size. One "3d" view per page. */
+  /** Put a view in `el`. It fills the element and follows its size. One view of each kind per page. */
   view(el: HTMLElement, kind: ViewKind, options?: ViewOptions): View;
   readonly views: readonly View[];
 
@@ -50,7 +50,8 @@ export interface Sl {
   state(): object;
 
   readonly presets: { windowLevel: string[]; rendering: string[] };
-  /** Lower levels, for what the handles do not cover. */
+  /** Lower levels, for what the handles do not cover. `lib.live` is the LiveScene every handle
+   *  reads and writes (mrson nodes, `write(op)`, `subscribe`); `lib.views` is its views. */
   readonly gpu: { device: GPUDevice } | null;
   readonly lib: Record<string, unknown>;
 }
