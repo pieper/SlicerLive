@@ -2,7 +2,8 @@
 // are streamed from a headless ModuleServer/AppServer (region PNGs + synthetic events, WS B), while
 // the slice/3D views in the layout area are SlicerLive's own WebGPU views kept in sync over the
 // mrson channel + LiveSync (WS A). Query params: ?host=, ?gui=ws://..., ?ws=ws://..., ?http=...,
-// ?nativeMenus=1 (host provides menus; hide the streamed menubar).
+// ?nativeMenus=1 (host provides menus; hide the streamed menubar), ?scene=<url of a .mrson.json>
+// (standalone: load that static document, blobs resolved against it — render/scene-document.ts).
 import { initDevice } from "../device.ts";
 import { LegacyGui, type Menu } from "../moduleserver/legacy-gui.ts";
 import { mountLiveViews } from "../moduleserver/live-views.ts";
@@ -27,6 +28,7 @@ import { installSegHooks } from "./seg-hooks.ts";
 import { LocalBlobStore, loadVolumeIntoScene } from "../../logic/ingest.ts";
 import { parseNifti } from "../../logic/readers/nifti.ts";
 import { makeNifti, SYNTHETIC_DIMS } from "../../logic/readers/synthetic.ts";
+import { loadMrsonDocument } from "../scene-document.ts";
 
 const status = (m: string) => { const e = document.getElementById("status"); if (e) e.textContent = m; };
 
@@ -205,6 +207,17 @@ async function main() {
   // Sessions: ⌘Z/⌘⇧Z undo/redo, ⌘S export, ⌘B bookmark; ?session=opfs auto-opens browser storage
   const session = mountSessionUI(views.live, { onStatus: status, blobBase: () => views.live.blobBase() });
   if (p.get("session") === "opfs") void session.openOPFS();
+  // ?scene=<url>: a static mrson document stands in for a peer's snapshot (gallery / review of an export)
+  const sceneParam = p.get("scene");
+  if (sceneParam) {
+    const sceneUrl = new URL(sceneParam, location.href).href;
+    status(`loading ${sceneUrl}…`);
+    loadMrsonDocument(views.live, sceneUrl, (d, t) => status(`loading scene: ${d}/${t} nodes`)).then((info) => {
+      status(`scene: ${info.nodes} nodes from ${sceneUrl}`);
+      shell?.setStatus(`SlicerLive — ${sceneUrl.split("/").pop()}`);
+      (globalThis as unknown as { __sceneDocument?: unknown }).__sceneDocument = info;
+    }).catch((e) => { status(`scene: ${(e as Error).message}`); (globalThis as unknown as { __sceneDocumentError?: string }).__sceneDocumentError = String(e); });
+  }
 
   let menus: Menu[] = [];
   if (!legacy) {
