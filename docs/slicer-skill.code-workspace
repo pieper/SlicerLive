@@ -17,6 +17,21 @@
 		},
 		{
 			"path": "../../latest/slicer-wgpu"
+		},
+		{
+			"path": "../../SlicerRad"
+		},
+		{
+			"path": "../../live"
+		},
+		{
+			"path": "../../SlicerRAD-IDC"
+		},
+		{
+			"path": "../../latest/SlicerLNQ-Chronicler"
+		},
+		{
+			"path": "../../latest/SlicerLNQ"
 		}
 	],
 	"settings": {}
