@@ -1,0 +1,1 @@
+{"volume": {"raw": "/Users/pieper/slicer/SlicerLive/types/bench/hard/runs/bloodflow/haiku/tests/cta1nb.hu.f32", "dtype": "float32", "dims": [135, 139, 188], "ijkToRAS": [[0.7, 0.0, 0.0, -20.56798518395179], [0.0, 0.7, 0.0, -56.55729624311909], [0.0, 0.0, 0.7, -50.0], [0.0, 0.0, 0.0, 1.0]]}, "seed": [0.0, 0.0, -37.0]}

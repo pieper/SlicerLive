@@ -1,0 +1,22 @@
+defineKind("CalciumScore", {
+  extends: "segmentation",
+  fields: {
+    threshold: { type: "int", default: 130 },
+    scores: { type: "object", default: {} },
+  },
+  commands: {
+    setScore(node, args) {
+      if (!node.segments.some((s) => s.labelValue === args.labelValue)) throw new Error("No such segment.");
+      if (args.score < 0) throw new Error("A score cannot be negative.");
+      node.scores[String(args.labelValue)] = args.score;
+    },
+    clearScore(node, args) {
+      delete node.scores[String(args.labelValue)];
+    },
+  },
+  queries: {
+    total: (node) => Object.values(node.scores).reduce((a, b) => a + b, 0),
+    risk: (node, ctx) => { const t = ctx.query("total"); return t === 0 ? "none" : t < 100 ? "mild" : t < 400 ? "moderate" : "severe"; },
+    unscored: (node) => node.segments.filter((s) => !(String(s.labelValue) in node.scores)).map((s) => s.labelValue),
+  },
+});

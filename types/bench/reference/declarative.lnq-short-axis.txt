@@ -1,0 +1,24 @@
+{
+  "name": "LnqLesion",
+  "extends": "markup",
+  "fields": {
+    "status": { "type": "enum", "values": ["unreviewed", "accepted", "rejected"], "default": "unreviewed" },
+    "comment": { "type": "string", "optional": true }
+  },
+  "commands": {
+    "addControlPoint": {
+      "params": ["position", "label?"],
+      "require": [["controlPoints.length < 4", "A lesion already has four points."]],
+      "base": true,
+      "set": { "markupType": "'line'" }
+    },
+    "clearShortAxis": { "set": { "controlPoints": "controlPoints.slice(0, 2)" } },
+    "accept": { "params": ["comment?"], "set": { "status": "'accepted'", "comment": "comment !== undefined ? comment : node.comment" } },
+    "reject": { "params": ["comment"], "set": { "status": "'rejected'", "comment": "comment" } }
+  },
+  "queries": {
+    "diameter": "controlPoints.length >= 2 ? Math.hypot(...controlPoints[0].position.map((v, i) => v - controlPoints[1].position[i])) : 0",
+    "shortAxis": "controlPoints.length === 4 ? Math.hypot(...controlPoints[2].position.map((v, i) => v - controlPoints[3].position[i])) : 0",
+    "enlarged": "controlPoints.length === 4 ? shortAxis >= 10 : diameter >= 15"
+  }
+}

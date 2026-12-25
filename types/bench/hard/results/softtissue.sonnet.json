@@ -1,0 +1,172 @@
+{
+ "warp": {
+  "1 static": {
+   "score": 1.0,
+   "cases": [
+    {
+     "got": 0.005741,
+     "theory": 0.006,
+     "secs": 4,
+     "note": ""
+    },
+    {
+     "got": 0.007206,
+     "theory": 0.007425,
+     "secs": 3,
+     "note": ""
+    }
+   ]
+  },
+  "2 modal": {
+   "score": 1.0,
+   "cases": [
+    {
+     "got": 0.5893,
+     "theory": 0.5711,
+     "secs": 41,
+     "note": ""
+    },
+    {
+     "got": 0.4661,
+     "theory": 0.4512,
+     "secs": 81,
+     "note": ""
+    }
+   ]
+  },
+  "3 stretch": {
+   "score": 1.0,
+   "cases": [
+    {
+     "poisson": 0.35,
+     "nu": 0.35,
+     "stress": 150.0,
+     "theory": 150.0,
+     "secs": 0,
+     "note": ""
+    },
+    {
+     "poisson": 0.2,
+     "nu": 0.2,
+     "stress": 200.0,
+     "theory": 200.0,
+     "secs": 0,
+     "note": ""
+    }
+   ]
+  },
+  "5 label": {
+   "score": 1.0,
+   "volume0": true,
+   "volume1": true,
+   "rests": true,
+   "centroid": true,
+   "finite": true,
+   "volume0/voxels": 1.0,
+   "volume1/volume0": 0.9975,
+   "minZ-ground_mm": -1.9e-07,
+   "nodes": 2849,
+   "tets": 13056,
+   "secs": 34
+  }
+ },
+ "webgpu": {
+  "1 static": {
+   "score": 1.0,
+   "cases": [
+    {
+     "got": 0.005741,
+     "theory": 0.006,
+     "secs": 2,
+     "note": ""
+    },
+    {
+     "got": 0.007206,
+     "theory": 0.007425,
+     "secs": 2,
+     "note": ""
+    }
+   ]
+  },
+  "2 modal": {
+   "score": 1.0,
+   "cases": [
+    {
+     "got": 0.5893,
+     "theory": 0.5711,
+     "secs": 5,
+     "note": ""
+    },
+    {
+     "got": 0.4662,
+     "theory": 0.4512,
+     "secs": 9,
+     "note": ""
+    }
+   ]
+  },
+  "3 stretch": {
+   "score": 1.0,
+   "cases": [
+    {
+     "poisson": 0.3499,
+     "nu": 0.35,
+     "stress": 150.0,
+     "theory": 150.0,
+     "secs": 0,
+     "note": ""
+    },
+    {
+     "poisson": 0.1998,
+     "nu": 0.2,
+     "stress": 200.0,
+     "theory": 200.0,
+     "secs": 0,
+     "note": ""
+    }
+   ]
+  },
+  "5 label": {
+   "score": 1.0,
+   "volume0": true,
+   "volume1": true,
+   "rests": true,
+   "centroid": true,
+   "finite": true,
+   "volume0/voxels": 1.0,
+   "volume1/volume0": 0.9975,
+   "minZ-ground_mm": -1.9e-07,
+   "nodes": 2849,
+   "tets": 13056,
+   "secs": 163
+  }
+ },
+ "4 parity": {
+  "score": 1.0,
+  "warp": " 1s",
+  "webgpu": " 29s",
+  "warpOk": true,
+  "webgpuOk": true,
+  "warpTipDz_mm": -34.02,
+  "webgpuTipDz_mm": -34.02,
+  "maxDiff_mm": 7.179e-05,
+  "moved": true
+ },
+ "6 scene": {
+  "score": 1.0,
+  "defined": true,
+  "diagnostics": [],
+  "classes": [
+   "SoftBody",
+   "SoftBodyDisplay"
+  ],
+  "has": true,
+  "cmdOp": true,
+  "changed": true,
+  "value": true
+ },
+ "uses": {
+  "tsFilesWithComputePipeline": "1",
+  "warpKernels": "12"
+ }
+}

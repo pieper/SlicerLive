@@ -1,0 +1,9 @@
+{
+  "note": "List prices in US dollars per million tokens. Add a model here to have its cost computed; OpenRouter reports its own charge.",
+  "prices": {
+    "claude-haiku-5-5": { "in": 0.10, "out": 0.50 },
+    "claude-sonnet-5-5": { "in": 2.00, "out": 10.00 },
+    "claude-opus-5-5": { "in": 4.00, "out": 20.00 },
+    "claude-fable-5-2": { "in": 8.00, "out": 40.00 }
+  }
+}

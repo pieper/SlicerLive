@@ -1,0 +1,41 @@
+class LnqLesion extends Markup {
+  status: "unreviewed" | "accepted" | "rejected" = "unreviewed";
+  comment?: string;
+
+  override addControlPoint(position: Vec3, label?: string): void {
+    if (this.controlPoints.length >= 4) throw new RangeError("A lesion already has four points.");
+    super.addControlPoint(position, label);
+    this.markupType = "line";
+  }
+
+  clearShortAxis(): void {
+    this.controlPoints.splice(2);
+  }
+
+  accept(comment?: string): void {
+    this.status = "accepted";
+    if (comment !== undefined) this.comment = comment;
+  }
+
+  reject(comment: string): void {
+    this.status = "rejected";
+    this.comment = comment;
+  }
+
+  private between(i: Int, j: Int): Mm {
+    const a = this.controlPoints[i].position, b = this.controlPoints[j].position;
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  }
+
+  get diameter(): Mm {
+    return this.controlPoints.length >= 2 ? this.between(0, 1) : 0;
+  }
+
+  get shortAxis(): Mm {
+    return this.controlPoints.length === 4 ? this.between(2, 3) : 0;
+  }
+
+  get enlarged(): boolean {
+    return this.controlPoints.length === 4 ? this.shortAxis >= 10 : this.diameter >= 15;
+  }
+}

@@ -1,0 +1,1 @@
+{"mask": {"raw": "/Users/pieper/slicer/SlicerLive/types/bench/hard/runs/bloodflow/sonnet/test/circB.mask", "dtype": "uint8", "dims": [80, 80, 6], "ijkToRAS": [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]}, "voxel": 0.0833333, "axis": "k", "bodyForce": 0.05, "viscosity": 0.0035, "density": 0.00106}

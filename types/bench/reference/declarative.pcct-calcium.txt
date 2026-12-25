@@ -1,0 +1,27 @@
+{
+  "name": "CalciumScore",
+  "extends": "segmentation",
+  "fields": {
+    "threshold": { "type": "int", "default": 130 },
+    "scores": { "type": "object", "default": {} }
+  },
+  "commands": {
+    "setScore": {
+      "params": ["labelValue", "score"],
+      "require": [
+        ["segments.some(s => s.labelValue === labelValue)", "No such segment."],
+        ["score >= 0", "A score cannot be negative."]
+      ],
+      "set": { "scores": "({ ...scores, [String(labelValue)]: score })" }
+    },
+    "clearScore": {
+      "params": ["labelValue"],
+      "set": { "scores": "Object.fromEntries(Object.entries(scores).filter(([k]) => k !== String(labelValue)))" }
+    }
+  },
+  "queries": {
+    "total": "Object.values(scores).reduce((a, b) => a + b, 0)",
+    "risk": "total === 0 ? 'none' : total < 100 ? 'mild' : total < 400 ? 'moderate' : 'severe'",
+    "unscored": "segments.filter(s => !(String(s.labelValue) in scores)).map(s => s.labelValue)"
+  }
+}

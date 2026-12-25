@@ -1,0 +1,27 @@
+class CalciumScore extends Segmentation {
+  threshold: Int = 130;
+  scores: Record<string, number> = {};
+
+  setScore(labelValue: Int, score: number): void {
+    if (!this.segment(labelValue)) throw new RangeError(`No segment ${labelValue}.`);
+    if (score < 0) throw new RangeError("A score cannot be negative.");
+    this.scores[String(labelValue)] = score;
+  }
+
+  clearScore(labelValue: Int): void {
+    delete this.scores[String(labelValue)];
+  }
+
+  get total(): number {
+    return Object.values(this.scores).reduce((a, b) => a + b, 0);
+  }
+
+  get risk(): "none" | "mild" | "moderate" | "severe" {
+    const t = this.total;
+    return t === 0 ? "none" : t < 100 ? "mild" : t < 400 ? "moderate" : "severe";
+  }
+
+  get unscored(): Int[] {
+    return this.segments.filter((s) => !(String(s.labelValue) in this.scores)).map((s) => s.labelValue);
+  }
+}

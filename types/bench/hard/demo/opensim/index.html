@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSim walking in a SlicerLive scene</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0d12; --panel: #12151c; --line: #232836; --text: #d8dee9; --dim: #8b95a8; --accent: #6fb1ff; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header b { font-size: 15px; } #status { color: var(--dim); font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(420px, 38%) 1fr minmax(340px, 27%); min-height: 0; }
+  section { min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
+  select, input, button { font: inherit; color: var(--text); background: #1a1f2a; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); } button.go { background: #2b4a75; border-color: #6fb1ff; color: #fff; min-width: 64px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .n { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #left { display: grid; grid-template-rows: 1fr auto auto auto auto; }
+  #view { position: relative; min-height: 200px; } #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #note { padding: 6px 10px; font-size: 13px; color: var(--dim); border-bottom: 1px solid var(--line); }
+  #scrub { flex: 1; min-width: 120px; padding: 0; }
+  #plot { width: 100%; height: 110px; display: block; border-bottom: 1px solid var(--line); }
+  #valid { padding: 6px 10px; font-size: 13px; }
+  table.t { border-collapse: collapse; width: 100%; font-size: 13px; } table.t th { text-align: left; color: var(--dim); font-weight: 600; padding: 2px 8px 2px 0; }
+  table.t td { padding: 2px 8px 2px 0; vertical-align: top; font-variant-numeric: tabular-nums; } table.t td.bad { color: #ff8f8f; } table.t td.ok { color: #7ee787; }
+  table.t tr.sel td:first-child { color: #fff; font-weight: 600; } td.no { color: var(--dim); }
+  #mid { display: grid; grid-template-rows: minmax(260px, 56%) 1fr; } #cbwrap { position: relative; min-height: 0; } #classes { position: absolute; inset: 0; }
+  #code { margin: 0; overflow: auto; border-top: 1px solid var(--line); padding: 8px 0; font: 12.5px/1.5 ui-monospace, Menlo, monospace; background: var(--bg); min-height: 0; }
+  #code div { padding: 0 12px; white-space: pre; } #code div.hl { background: #2b4a75; color: #fff; } #code i { color: #5b6578; font-style: normal; display: inline-block; width: 3.2em; }
+  #side { display: grid; grid-template-rows: minmax(80px, 22%) minmax(120px, 30%) minmax(90px, 1fr) minmax(70px, 18%); background: var(--panel); border-right: 0; }
+  #info, #map, #nodes, #ops { overflow: auto; padding: 8px 12px; min-height: 0; } #map, #nodes, #ops { border-top: 1px solid var(--line); font-size: 13px; }
+  #info h3 { margin: 0 0 4px; font-size: 16px; } #info h4, h4.t { margin: 0 0 4px; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+  #info h4 { margin-top: 10px; } #info p { margin: 4px 0; } #info code { font-size: 12px; color: #b7c4dc; } #info a, a.k { color: var(--accent); cursor: pointer; }
+  .links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .row { padding: 2px 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row:hover { background: #1a2030; }
+  .row code, .op code { font: 12px ui-monospace, Menlo, monospace; color: #b7c4dc; } .cls { display: inline-block; min-width: 128px; font-weight: 600; }
+  .op { padding: 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .op .k { display: inline-block; width: 40px; color: var(--dim); } .op a { color: var(--accent); cursor: pointer; }
+</style>
+</head>
+<body>
+<header><b>OpenSim walking in a SlicerLive scene</b><span id="status">loading…</span></header>
+<main>
+  <section id="left">
+    <div id="view"><canvas id="gl"></canvas></div>
+    <div class="bar">
+      <select id="seq" title="Which OpenSim result drives the model"></select>
+      <button id="play" class="go">Play</button>
+      <input id="scrub" type="range" min="0" max="0" value="0">
+      <select id="rate" title="Playback speed"><option value="1">1×</option><option value="0.5" selected>0.5×</option><option value="0.25">0.25×</option></select>
+      <label class="n"><input id="follow" type="checkbox" checked> follow</label>
+      <span id="time" class="n"></span>
+    </div>
+    <div id="note"></div>
+    <canvas id="plot"></canvas>
+    <div id="valid"></div>
+  </section>
+  <section id="mid"><div id="cbwrap"><div id="classes"></div></div><pre id="code"></pre></section>
+  <section id="side"><div id="info"></div><div id="map"></div><div id="nodes"></div><div id="ops"></div></section>
+</main>
+<script type="module" src="dist/page.js"></script>
+</body>
+</html>

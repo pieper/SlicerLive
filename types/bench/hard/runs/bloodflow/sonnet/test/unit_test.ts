@@ -1,0 +1,11 @@
+import { coreRegistry } from "../../../../../../deno.ts";
+import { LiveScene } from "../../../../../../../render/livescene.ts";
+const reg = coreRegistry(); const live = new LiveScene("http://x/", []); const ops: any[] = [];
+live.subscribe((c: any) => { if (c.op) ops.push(JSON.parse(JSON.stringify(c.op))); });
+const r = reg.define(Deno.readTextFileSync(new URL("../unit.ts", import.meta.url).pathname), { unit: "unit" });
+console.log(r.ok, r.diagnostics);
+const scene: any = reg.attach(live);
+const t = scene.create(reg.class("VesselTree"), { name: "t" });
+const f = scene.create(reg.class("FlowScenario"), { name: "s", tree: t });
+f.addStenosis(2, 0.3, 0.5);
+console.log(ops.map((o) => o.op + ":" + (o.cmd ?? "")), f.stenoses, t.nodes);

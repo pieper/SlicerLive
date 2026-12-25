@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlicerLive node types</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0d12; --panel: #12151c; --line: #232836; --text: #d8dee9; --dim: #8b95a8; --accent: #6fb1ff; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header b { font-size: 15px; } #status { color: var(--dim); font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(360px, 34%) 1fr minmax(320px, 28%); min-height: 0; }
+  section { min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
+  select, input, button { font: inherit; color: var(--text); background: #1a1f2a; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); } button.go { background: #2b4a75; border-color: #6fb1ff; color: #fff; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .bar .n, .n { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #left { display: grid; grid-template-rows: auto 1fr auto; }
+  #src { width: 100%; height: 100%; resize: none; border: 0; outline: 0; padding: 10px 12px; background: var(--bg); color: #dfe6f3; font: 13px/1.5 ui-monospace, Menlo, monospace; tab-size: 2; white-space: pre; }
+  #diag { max-height: 34vh; overflow: auto; border-top: 1px solid var(--line); padding: 6px 10px; font-size: 13px; }
+  #diag:empty { display: none; }
+  #diag .d { cursor: pointer; padding: 2px 0; } #diag .d:hover { color: #fff; } #diag .d b { color: #ff6b6b; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #diag .ok { color: #7ee787; } #diag .warn { color: #ffd166; }
+  #mid { position: relative; } #classes { position: absolute; inset: 0; }
+  #side { display: grid; grid-template-rows: minmax(90px, 30%) auto minmax(80px, 1fr) minmax(80px, 1fr); background: var(--panel); border-right: 0; }
+  #info, #nodes, #ops { overflow: auto; padding: 8px 12px; min-height: 0; }
+  #nodes, #ops { border-top: 1px solid var(--line); font-size: 13px; }
+  #info h3 { margin: 0 0 4px; font-size: 16px; } #info h4, h4.t { margin: 10px 0 4px; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+  h4.t { margin-top: 0; }
+  #info p { margin: 4px 0; } #info code { font-size: 12px; color: #b7c4dc; } #info a { color: var(--accent); cursor: pointer; }
+  .links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .row { padding: 2px 6px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row:hover { background: #1a2030; } .row.on { background: #2b4a75; color: #fff; }
+  .row code, .op code { font: 12px ui-monospace, Menlo, monospace; color: #b7c4dc; }
+  .cls { display: inline-block; min-width: 92px; font-weight: 600; }
+  .op { padding: 2px 0; border-bottom: 1px solid #1a1f2a; } .op .k { display: inline-block; width: 46px; color: var(--dim); }
+  .op a { color: var(--accent); cursor: pointer; } .op.bad { color: #ff8f8f; } .op.bad .k { color: #ff6b6b; }
+</style>
+</head>
+<body>
+<header><b>Node types, defined while the page runs</b><span id="status">loading the compiler…</span></header>
+<main>
+  <section id="left">
+    <div class="bar">
+      <select id="unit" title="The unit of source shown below"></select>
+      <button id="define" class="go" title="Check this text and install what it declares">Define</button>
+      <button id="unchecked" title="Install even if the type checker objects; its commands are then validated as they run">Install unchecked</button>
+      <span id="timing" class="n"></span>
+    </div>
+    <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+    <div id="diag"></div>
+  </section>
+  <section id="mid"><div id="classes"></div></section>
+  <section id="side">
+    <div id="info"></div>
+    <div class="bar">
+      <button id="new">New node</button><select id="newType" title="Class of the new node"></select>
+      <button id="point" title="Call addControlPoint on the selected node">Add point</button>
+      <button id="accept" title="Call accept on the selected node">Accept</button>
+      <button id="del">Delete</button>
+      <button id="peer" title="A peer sends an op whose value does not fit the type">Bad op from a peer</button>
+    </div>
+    <div id="nodes"></div>
+    <div id="ops"></div>
+  </section>
+</main>
+<script type="module" src="dist/page.js"></script>
+</body>
+</html>

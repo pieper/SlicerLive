@@ -1,0 +1,30 @@
+[2026-12-12 13:57:05.863] [cout] [info] 
+               MODEL: subject01
+         coordinates: 23
+              forces: 92
+           actuators: 92
+             muscles: 92
+            analyses: 0
+              probes: 0
+              bodies: 12
+              joints: 12
+         constraints: 0
+             markers: 39
+         controllers: 0
+  contact geometries: 0
+misc modelcomponents: 0
+[2026-12-12 13:57:10.319] [cout] [info] 
+               MODEL: subject01
+         coordinates: 23
+              forces: 92
+           actuators: 92
+             muscles: 92
+            analyses: 0
+              probes: 0
+              bodies: 12
+              joints: 12
+         constraints: 0
+             markers: 39
+         controllers: 0
+  contact geometries: 0
+misc modelcomponents: 0
